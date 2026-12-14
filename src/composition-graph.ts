@@ -10,6 +10,8 @@ import type {
   Statement
 } from "oxc-parser"
 import { fastHash64 } from "./bun-native.ts"
+import type { BenchGraphRules } from "./config.ts"
+import type { BenchLayer } from "./doc-sections.ts"
 import { resolveComponentDiskPath, slugify } from "./manifest.ts"
 import type { ComponentEntry, ComponentManifest, ComponentSource } from "./manifest.ts"
 
@@ -442,6 +444,60 @@ function buildSkeletonFromElement(element: JSXElement, ctx: WalkContext): Skelet
   }
 }
 
+export type BuildCompositionGraphOptions = {
+  rules?: BenchGraphRules | undefined
+  isConsumerApp?: boolean | undefined
+}
+
+const SVG_TAGS = new Set([
+  "svg",
+  "g",
+  "path",
+  "circle",
+  "ellipse",
+  "rect",
+  "line",
+  "polygon",
+  "polyline",
+  "defs",
+  "linearGradient",
+  "radialGradient",
+  "stop",
+  "clipPath",
+  "mask",
+  "pattern",
+  "use",
+  "symbol",
+  "text",
+  "tspan",
+  "animate",
+  "animateTransform",
+  "animateMotion",
+  "set",
+  "filter",
+  "feGaussianBlur",
+  "feOffset",
+  "feMerge",
+  "feMergeNode",
+  "feDropShadow",
+  "title",
+  "desc"
+])
+
+function isPureSvgOrIconNode(node: SkeletonNode): boolean {
+  if (SVG_TAGS.has(node.tag)) {
+    return node.children.every(isPureSvgOrIconNode)
+  }
+  if (node.size === 1 && /Icon$/.test(node.tag)) {
+    return true
+  }
+  return false
+}
+
+function isPureSvgOrIconBranch(nodes: ReadonlyArray<SkeletonNode>): boolean {
+  return nodes.length > 0 && nodes.every(isPureSvgOrIconNode)
+}
+
 function collectSkeletonFromExpr(expr: Expression | null | undefined, ctx: WalkContext, out: Array<SkeletonNode>): void {
   if (!expr) {
     return
@@ -471,8 +527,12 @@ function collectSkeletonFromExpr(expr: Expression | null | undefined, ctx: WalkC
     const branches = [...consequentBranches, ...alternateBranches]
     if (branches.length > 0) {
       // Only count true two-way structural branching (`cond ? <ModeA /> : <ModeB />`),
-      // not optional-field presence guards (`phone ? <Text>{phone}</Text> : null`).
-      if (consequentBranches.length > 0 && alternateBranches.length > 0) {
+      // ignoring optional-field guards (`phone ? <Text/> : null`) and pure SVG / leaf-icon switches.
+      if (
+        consequentBranches.length > 0 &&
+        alternateBranches.length > 0 &&
+        !(isPureSvgOrIconBranch(consequentBranches) && isPureSvgOrIconBranch(alternateBranches))
+      ) {
         ctx.conditionalBranches += 1
       }
       const size = 1 + branches.reduce((s, n) => s + n.size, 0)
@@ -642,12 +702,25 @@ function detectComponentSmells(
   file: string,
   conditionalBranches: number,
   rawHtmlHotspots: ReadonlyArray<string>,
-  knownDsNames: ReadonlySet<string>
+  knownDsNames: ReadonlySet<string>,
+  options?: BuildCompositionGraphOptions
 ): Array<CompositionSmell> {
   const smells: Array<CompositionSmell> = []
   if (layer === "Tokens" || layer === "Examples") {
     return smells
   }
+  const ignoredSmells = new Set(options?.rules?.ignoreSmells ?? [])
+  const layerKey = layer !== "Unknown" ? (layer as BenchLayer) : undefined
+  const defaultMaxProps = options?.isConsumerApp && layer === "Blocks" ? 24 : 10
+  const maxProps =
+    layerKey && options?.rules?.maxProps?.[layerKey] !== undefined
+      ? options.rules.maxProps[layerKey]
+      : defaultMaxProps
+  const defaultMaxBranches = options?.isConsumerApp && layer === "Blocks" ? 12 : 4
+  const maxBranches =
+    layerKey && options?.rules?.maxConditionalBranches?.[layerKey] !== undefined
+      ? options.rules.maxConditionalBranches[layerKey]
+      : defaultMaxBranches
 
   const nonNativeBooleans = component.props.filter(
     (prop) =>
@@ -670,7 +743,7 @@ function detectComponentSmells(
   const customProps = component.props.filter(
     (prop) => !STANDARD_CONTROL_PROPS.has(prop.name) && !prop.name.startsWith("aria-")
   )
-  if (customProps.length > 10) {
+  if (maxProps > 0 && customProps.length > maxProps) {
     smells.push({
       code: "prop-bloat",
       component: component.name,
@@ -701,7 +774,7 @@ function detectComponentSmells(
     })
   }
 
-  if (conditionalBranches >= 4) {
+  if (maxBranches > 0 && conditionalBranches >= maxBranches) {
     smells.push({
       code: "conditional-jsx-branching",
       component: component.name,
@@ -736,7 +809,7 @@ function detectComponentSmells(
     }
   }
 
-  return smells
+  return ignoredSmells.size > 0 ? smells.filter((s) => !ignoredSmells.has(s.code)) : smells
 }
 
 function findTarjanCycles(adjacency: ReadonlyMap<string, ReadonlyArray<string>>): Array<Array<string>> {
@@ -932,7 +1005,11 @@ function collectReachableDecls(
   return collected
 }
 
-export function buildCompositionGraph(rootDir: string, manifest: ComponentManifest): CompositionGraph {
+export function buildCompositionGraph(
+  rootDir: string,
+  manifest: ComponentManifest,
+  options?: BuildCompositionGraphOptions
+): CompositionGraph {
   const dsLookup = new Map<string, ComponentEntry>()
   const knownDsNames = new Set<string>()
   for (const component of manifest.components) {
@@ -1024,7 +1101,8 @@ export function buildCompositionGraph(rootDir: string, manifest: ComponentManife
       component.componentFile ?? component.storyFile,
       ctx.conditionalBranches,
       ctx.rawHtmlHotspots,
-      knownDsNames
+      knownDsNames,
+      options
     )
 
     rawNodes.push({

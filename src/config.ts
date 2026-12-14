@@ -27,6 +27,12 @@ export type ResolvedComposeSource = {
   setupFile: string | null
 }
 
+export type BenchGraphRules = {
+  maxProps?: Partial<Record<BenchLayer, number>> | undefined
+  maxConditionalBranches?: Partial<Record<BenchLayer, number>> | undefined
+  ignoreSmells?: ReadonlyArray<string> | undefined
+}
+
 export type BenchConfig = {
   title?: string | undefined
   packageName?: string | undefined
@@ -38,6 +44,7 @@ export type BenchConfig = {
   auditPaths?: ReadonlyArray<string> | undefined
   auditIgnore?: ReadonlyArray<string> | undefined
   api?: BenchApiRules | undefined
+  graph?: BenchGraphRules | undefined
   compose?: ReadonlyArray<BenchComposeEntry> | undefined
   requireDocs?: boolean | ReadonlyArray<BenchLayer> | undefined
 }
@@ -55,6 +62,7 @@ export type ResolvedBenchConfig = {
   auditPaths?: ReadonlyArray<string> | undefined
   auditIgnore?: ReadonlyArray<string> | undefined
   api?: BenchApiRules | undefined
+  graph?: BenchGraphRules | undefined
   composed: ReadonlyArray<ResolvedComposeSource>
   requireDocs?: boolean | ReadonlyArray<BenchLayer> | undefined
 }
@@ -108,6 +116,41 @@ function parseBenchConfig(raw: unknown, configFile: string): BenchConfig {
   if (obj.auditIgnore !== undefined) {
     if (!isStringArray(obj.auditIgnore)) throw new Error(`Invalid Bench config in ${configFile}: auditIgnore must be string[]`)
     out.auditIgnore = obj.auditIgnore
+  }
+  if (obj.graph !== undefined) {
+    if (typeof obj.graph !== "object" || obj.graph === null || Array.isArray(obj.graph)) {
+      throw new Error(`Invalid Bench config in ${configFile}: graph must be an object`)
+    }
+    const g = obj.graph as Record<string, unknown>
+    const validLayers = new Set<string>(BENCH_LAYERS)
+    const parseLayerMap = (rawMap: unknown, field: string): Partial<Record<BenchLayer, number>> => {
+      if (typeof rawMap !== "object" || rawMap === null || Array.isArray(rawMap)) {
+        throw new Error(`Invalid Bench config in ${configFile}: graph.${field} must be an object`)
+      }
+      const res: Partial<Record<BenchLayer, number>> = {}
+      for (const [k, v] of Object.entries(rawMap as Record<string, unknown>)) {
+        if (!validLayers.has(k)) {
+          throw new Error(`Invalid Bench config in ${configFile}: graph.${field} key "${k}" must be one of ${BENCH_LAYERS.join(", ")}`)
+        }
+        if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+          throw new Error(`Invalid Bench config in ${configFile}: graph.${field}.${k} must be a non-negative integer`)
+        }
+        res[k as BenchLayer] = v
+      }
+      return res
+    }
+    const graphRules: BenchGraphRules = {}
+    if (g.maxProps !== undefined) graphRules.maxProps = parseLayerMap(g.maxProps, "maxProps")
+    if (g.maxConditionalBranches !== undefined) {
+      graphRules.maxConditionalBranches = parseLayerMap(g.maxConditionalBranches, "maxConditionalBranches")
+    }
+    if (g.ignoreSmells !== undefined) {
+      if (!isStringArray(g.ignoreSmells)) {
+        throw new Error(`Invalid Bench config in ${configFile}: graph.ignoreSmells must be string[]`)
+      }
+      graphRules.ignoreSmells = g.ignoreSmells
+    }
+    out.graph = graphRules
   }
   if (obj.requireDocs !== undefined) {
     if (typeof obj.requireDocs === "boolean") {
@@ -317,6 +360,7 @@ export async function loadBenchConfig(
     auditPaths: rawConfig.auditPaths,
     auditIgnore: rawConfig.auditIgnore,
     api: rawConfig.api,
+    graph: rawConfig.graph,
     composed,
     requireDocs: rawConfig.requireDocs
   }

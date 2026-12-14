@@ -528,4 +528,80 @@ export function PropertyCell({ address, unitCount }: PropertyCellProps) {
     expect(pair?.sharedShells).toEqual(["CellPopoverShell"])
     expect(pair?.recommendation).toBe("already-aligned")
   })
+
+  it("ignores SVG/icon geometry switches and supports per-layer graph thresholds + consumer app-screen defaults", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bench-svg-screen-"))
+    tempDirs.push(dir)
+    mkdirSync(join(dir, "src"), { recursive: true })
+
+    // BotAvatar: 4 SVG child switches -> must NOT trigger conditional-jsx-branching
+    writeFileSync(
+      join(dir, "src/BotAvatar.tsx"),
+      `export type BotAvatarProps = { status: "active" | "idle" | "pulse" | "ring"; mood: "happy" | "idle" };
+export function BotAvatar({ status, mood }: BotAvatarProps) {
+  return (
+    <svg viewBox="0 0 24 24">
+      {status === "active" ? <circle cx="12" cy="12" r="10" /> : <rect x="2" y="2" width="20" height="20" />}
+      {mood === "happy" ? <path d="M8 14s1.5 2 4 2" /> : <line x1="8" y1="15" x2="16" y2="15" />}
+      {status === "pulse" ? <animate attributeName="opacity" from="0.4" to="1" /> : <circle cx="12" cy="12" r="2" />}
+      {status === "ring" ? <circle cx="12" cy="12" r="11" /> : <g><circle cx="12" cy="12" r="9" /></g>}
+    </svg>
+  );
+}
+`,
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/BotAvatar.stories.tsx"),
+      `import { BotAvatar } from "./BotAvatar";\nexport default { title: "Primitives/Bot Avatar", component: BotAvatar, args: { status: "active", mood: "happy" } };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    // ChannelView: 14 domain props + 5 two-way branches (typical consumer app screen)
+    writeFileSync(
+      join(dir, "src/ChannelView.tsx"),
+      `export type ChannelViewProps = {
+  channelId: string; title: string; topic: string; members: string[]; messages: string[];
+  draft: string; pinnedCount: number; unreadCount: number; typingUsers: string[];
+  onSend: () => void; onEdit: () => void; onDelete: () => void; onPin: () => void; onArchive: () => void;
+};
+export function ChannelView(p: ChannelViewProps) {
+  return (
+    <div>
+      {p.topic ? <header>{p.topic}</header> : <header>{p.title}</header>}
+      {p.pinnedCount > 0 ? <aside>Pinned</aside> : <span />}
+      {p.unreadCount > 0 ? <section>Unread</section> : <section>Caught up</section>}
+      {p.typingUsers.length > 0 ? <p>Typing</p> : <p>Quiet</p>}
+      {p.draft ? <form>{p.draft}</form> : <div>Empty</div>}
+    </div>
+  );
+}
+`,
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/ChannelView.stories.tsx"),
+      `import { ChannelView } from "./ChannelView";\nexport default { title: "Blocks/Channel View", component: ChannelView, args: {} };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    const manifest = buildManifest({ rootDir: dir })
+
+    // Strict DS mode (default): BotAvatar has 0 branches, ChannelView is flagged
+    const strictGraph = buildCompositionGraph(dir, manifest)
+    expect(strictGraph.nodes.find((n) => n.name === "BotAvatar")?.conditionalBranches).toBe(0)
+    expect(strictGraph.smells.filter((s) => s.component === "BotAvatar")).toHaveLength(0)
+    expect(strictGraph.smells.filter((s) => s.component === "ChannelView" && s.code === "prop-bloat")).toHaveLength(1)
+    expect(strictGraph.smells.filter((s) => s.component === "ChannelView" && s.code === "conditional-jsx-branching")).toHaveLength(1)
+
+    // Consumer app mode (compose: [...]): Blocks defaults relax to 24 props / 12 branches
+    const consumerGraph = buildCompositionGraph(dir, manifest, { isConsumerApp: true })
+    expect(consumerGraph.smells.filter((s) => s.component === "ChannelView")).toHaveLength(0)
+
+    // Explicit per-layer rules: 0 disables for Blocks
+    const customGraph = buildCompositionGraph(dir, manifest, {
+      rules: { maxProps: { Blocks: 0 }, maxConditionalBranches: { Blocks: 0 } }
+    })
+    expect(customGraph.smells.filter((s) => s.component === "ChannelView")).toHaveLength(0)
+  })
 })

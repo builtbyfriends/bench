@@ -401,7 +401,10 @@ export async function runBenchCheck(options) {
         packageName: options.config.packageName,
         api: options.config.api
     });
-    const graph = buildCompositionGraph(options.rootDir, options.manifest);
+    const graph = buildCompositionGraph(options.rootDir, options.manifest, {
+        rules: options.config.graph,
+        isConsumerApp: options.config.composed.length > 0
+    });
     const similar = await findSimilarComponents({
         rootDir: options.rootDir,
         manifest: options.manifest,

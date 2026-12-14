@@ -285,7 +285,11 @@ function registerCatalogTools(server: McpServer, rootDir: string, scan: () => Co
       }
     },
     async ({ format }): Promise<CallToolResult> => {
-      const graph = buildCompositionGraph(rootDir, scan())
+      const config = await loadBenchConfig(rootDir)
+      const graph = buildCompositionGraph(rootDir, scan(), {
+        rules: config.graph,
+        isConsumerApp: config.composed.length > 0
+      })
       return {
         content: [
           {

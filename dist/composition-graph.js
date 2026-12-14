@@ -304,6 +304,52 @@ function buildSkeletonFromElement(element, ctx) {
         hash: fnv1a64(hashInput)
     };
 }
+const SVG_TAGS = new Set([
+    "svg",
+    "g",
+    "path",
+    "circle",
+    "ellipse",
+    "rect",
+    "line",
+    "polygon",
+    "polyline",
+    "defs",
+    "linearGradient",
+    "radialGradient",
+    "stop",
+    "clipPath",
+    "mask",
+    "pattern",
+    "use",
+    "symbol",
+    "text",
+    "tspan",
+    "animate",
+    "animateTransform",
+    "animateMotion",
+    "set",
+    "filter",
+    "feGaussianBlur",
+    "feOffset",
+    "feMerge",
+    "feMergeNode",
+    "feDropShadow",
+    "title",
+    "desc"
+]);
+function isPureSvgOrIconNode(node) {
+    if (SVG_TAGS.has(node.tag)) {
+        return node.children.every(isPureSvgOrIconNode);
+    }
+    if (node.size === 1 && /Icon$/.test(node.tag)) {
+        return true;
+    }
+    return false;
+}
+function isPureSvgOrIconBranch(nodes) {
+    return nodes.length > 0 && nodes.every(isPureSvgOrIconNode);
+}
 function collectSkeletonFromExpr(expr, ctx, out) {
     if (!expr) {
         return;
@@ -333,8 +379,10 @@ function collectSkeletonFromExpr(expr, ctx, out) {
         const branches = [...consequentBranches, ...alternateBranches];
         if (branches.length > 0) {
             // Only count true two-way structural branching (`cond ? <ModeA /> : <ModeB />`),
-            // not optional-field presence guards (`phone ? <Text>{phone}</Text> : null`).
-            if (consequentBranches.length > 0 && alternateBranches.length > 0) {
+            // ignoring optional-field guards (`phone ? <Text/> : null`) and pure SVG / leaf-icon switches.
+            if (consequentBranches.length > 0 &&
+                alternateBranches.length > 0 &&
+                !(isPureSvgOrIconBranch(consequentBranches) && isPureSvgOrIconBranch(alternateBranches))) {
                 ctx.conditionalBranches += 1;
             }
             const size = 1 + branches.reduce((s, n) => s + n.size, 0);
@@ -503,11 +551,21 @@ function isPureBooleanPropType(rawType) {
         .filter((part) => part.length > 0 && part !== "undefined" && part !== "null");
     return parts.length > 0 && parts.every((part) => part === "boolean" || part === "true" || part === "false");
 }
-function detectComponentSmells(component, layer, file, conditionalBranches, rawHtmlHotspots, knownDsNames) {
+function detectComponentSmells(component, layer, file, conditionalBranches, rawHtmlHotspots, knownDsNames, options) {
     const smells = [];
     if (layer === "Tokens" || layer === "Examples") {
         return smells;
     }
+    const ignoredSmells = new Set(options?.rules?.ignoreSmells ?? []);
+    const layerKey = layer !== "Unknown" ? layer : undefined;
+    const defaultMaxProps = options?.isConsumerApp && layer === "Blocks" ? 24 : 10;
+    const maxProps = layerKey && options?.rules?.maxProps?.[layerKey] !== undefined
+        ? options.rules.maxProps[layerKey]
+        : defaultMaxProps;
+    const defaultMaxBranches = options?.isConsumerApp && layer === "Blocks" ? 12 : 4;
+    const maxBranches = layerKey && options?.rules?.maxConditionalBranches?.[layerKey] !== undefined
+        ? options.rules.maxConditionalBranches[layerKey]
+        : defaultMaxBranches;
     const nonNativeBooleans = component.props.filter((prop) => isPureBooleanPropType(prop.type) &&
         !NATIVE_BOOLEAN_PROPS.has(prop.name) &&
         !/^aria-/.test(prop.name));
@@ -522,7 +580,7 @@ function detectComponentSmells(component, layer, file, conditionalBranches, rawH
         });
     }
     const customProps = component.props.filter((prop) => !STANDARD_CONTROL_PROPS.has(prop.name) && !prop.name.startsWith("aria-"));
-    if (customProps.length > 10) {
+    if (maxProps > 0 && customProps.length > maxProps) {
         smells.push({
             code: "prop-bloat",
             component: component.name,
@@ -545,7 +603,7 @@ function detectComponentSmells(component, layer, file, conditionalBranches, rawH
             suggestion: "Convert excess ReactNode / *ClassName / render* props into explicit compound subparts composed via children."
         });
     }
-    if (conditionalBranches >= 4) {
+    if (maxBranches > 0 && conditionalBranches >= maxBranches) {
         smells.push({
             code: "conditional-jsx-branching",
             component: component.name,
@@ -581,7 +639,7 @@ function detectComponentSmells(component, layer, file, conditionalBranches, rawH
             });
         }
     }
-    return smells;
+    return ignoredSmells.size > 0 ? smells.filter((s) => !ignoredSmells.has(s.code)) : smells;
 }
 function findTarjanCycles(adjacency) {
     let index = 0;
@@ -745,7 +803,7 @@ function collectReachableDecls(rootDecl, allDecls, ctx, skeleton) {
     }
     return collected;
 }
-export function buildCompositionGraph(rootDir, manifest) {
+export function buildCompositionGraph(rootDir, manifest, options) {
     const dsLookup = new Map();
     const knownDsNames = new Set();
     for (const component of manifest.components) {
@@ -813,7 +871,7 @@ export function buildCompositionGraph(rootDir, manifest) {
             : ctx.totalNonLayoutJsx > 0
                 ? Number((ctx.dsOrUiSdkJsx / ctx.totalNonLayoutJsx).toFixed(2))
                 : 1;
-        const smells = detectComponentSmells(component, layer, component.componentFile ?? component.storyFile, ctx.conditionalBranches, ctx.rawHtmlHotspots, knownDsNames);
+        const smells = detectComponentSmells(component, layer, component.componentFile ?? component.storyFile, ctx.conditionalBranches, ctx.rawHtmlHotspots, knownDsNames, options);
         rawNodes.push({
             id,
             component,

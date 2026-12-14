@@ -1,3 +1,4 @@
+import type { BenchGraphRules } from "./config.ts";
 import type { ComponentManifest, ComponentSource } from "./manifest.ts";
 export type ComponentLayer = "Tokens" | "Primitives" | "Components" | "Blocks" | "Examples" | "Unknown";
 export declare function layerForTitle(title: string): ComponentLayer;
@@ -80,6 +81,10 @@ export type CompositionGraph = {
     repeatedMotifs: ReadonlyArray<RepeatedMotif>;
     smells: ReadonlyArray<CompositionSmell>;
 };
-export declare function buildCompositionGraph(rootDir: string, manifest: ComponentManifest): CompositionGraph;
+export type BuildCompositionGraphOptions = {
+    rules?: BenchGraphRules | undefined;
+    isConsumerApp?: boolean | undefined;
+};
+export declare function buildCompositionGraph(rootDir: string, manifest: ComponentManifest, options?: BuildCompositionGraphOptions): CompositionGraph;
 export declare function formatCompositionGraphPlain(graph: CompositionGraph): string;
 //# sourceMappingURL=composition-graph.d.ts.map

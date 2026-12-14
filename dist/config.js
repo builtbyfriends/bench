@@ -67,6 +67,42 @@ function parseBenchConfig(raw, configFile) {
             throw new Error(`Invalid Bench config in ${configFile}: auditIgnore must be string[]`);
         out.auditIgnore = obj.auditIgnore;
     }
+    if (obj.graph !== undefined) {
+        if (typeof obj.graph !== "object" || obj.graph === null || Array.isArray(obj.graph)) {
+            throw new Error(`Invalid Bench config in ${configFile}: graph must be an object`);
+        }
+        const g = obj.graph;
+        const validLayers = new Set(BENCH_LAYERS);
+        const parseLayerMap = (rawMap, field) => {
+            if (typeof rawMap !== "object" || rawMap === null || Array.isArray(rawMap)) {
+                throw new Error(`Invalid Bench config in ${configFile}: graph.${field} must be an object`);
+            }
+            const res = {};
+            for (const [k, v] of Object.entries(rawMap)) {
+                if (!validLayers.has(k)) {
+                    throw new Error(`Invalid Bench config in ${configFile}: graph.${field} key "${k}" must be one of ${BENCH_LAYERS.join(", ")}`);
+                }
+                if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+                    throw new Error(`Invalid Bench config in ${configFile}: graph.${field}.${k} must be a non-negative integer`);
+                }
+                res[k] = v;
+            }
+            return res;
+        };
+        const graphRules = {};
+        if (g.maxProps !== undefined)
+            graphRules.maxProps = parseLayerMap(g.maxProps, "maxProps");
+        if (g.maxConditionalBranches !== undefined) {
+            graphRules.maxConditionalBranches = parseLayerMap(g.maxConditionalBranches, "maxConditionalBranches");
+        }
+        if (g.ignoreSmells !== undefined) {
+            if (!isStringArray(g.ignoreSmells)) {
+                throw new Error(`Invalid Bench config in ${configFile}: graph.ignoreSmells must be string[]`);
+            }
+            graphRules.ignoreSmells = g.ignoreSmells;
+        }
+        out.graph = graphRules;
+    }
     if (obj.requireDocs !== undefined) {
         if (typeof obj.requireDocs === "boolean") {
             out.requireDocs = obj.requireDocs;
@@ -257,6 +293,7 @@ export async function loadBenchConfig(rootDir, skipCompose = false) {
         auditPaths: rawConfig.auditPaths,
         auditIgnore: rawConfig.auditIgnore,
         api: rawConfig.api,
+        graph: rawConfig.graph,
         composed,
         requireDocs: rawConfig.requireDocs
     };

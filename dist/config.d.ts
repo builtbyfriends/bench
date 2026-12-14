@@ -16,6 +16,11 @@ export type ResolvedComposeSource = {
     stories?: ReadonlyArray<string> | undefined;
     setupFile: string | null;
 };
+export type BenchGraphRules = {
+    maxProps?: Partial<Record<BenchLayer, number>> | undefined;
+    maxConditionalBranches?: Partial<Record<BenchLayer, number>> | undefined;
+    ignoreSmells?: ReadonlyArray<string> | undefined;
+};
 export type BenchConfig = {
     title?: string | undefined;
     packageName?: string | undefined;
@@ -27,6 +32,7 @@ export type BenchConfig = {
     auditPaths?: ReadonlyArray<string> | undefined;
     auditIgnore?: ReadonlyArray<string> | undefined;
     api?: BenchApiRules | undefined;
+    graph?: BenchGraphRules | undefined;
     compose?: ReadonlyArray<BenchComposeEntry> | undefined;
     requireDocs?: boolean | ReadonlyArray<BenchLayer> | undefined;
 };
@@ -43,6 +49,7 @@ export type ResolvedBenchConfig = {
     auditPaths?: ReadonlyArray<string> | undefined;
     auditIgnore?: ReadonlyArray<string> | undefined;
     api?: BenchApiRules | undefined;
+    graph?: BenchGraphRules | undefined;
     composed: ReadonlyArray<ResolvedComposeSource>;
     requireDocs?: boolean | ReadonlyArray<BenchLayer> | undefined;
 };

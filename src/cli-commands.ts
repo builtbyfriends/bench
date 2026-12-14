@@ -1597,7 +1597,10 @@ async function handleGraph(ctx: CommandContext): Promise<CliResult> {
     tokensManifest: ctx.tokensManifest ?? config.tokensManifest,
     compose: config.composed
   })
-  const graph = buildCompositionGraph(ctx.rootDir, manifest)
+  const graph = buildCompositionGraph(ctx.rootDir, manifest, {
+    rules: config.graph,
+    isConsumerApp: config.composed.length > 0
+  })
   if (hasFlag(ctx.argv, "--plain")) {
     return { exitCode: 0, stdout: formatCompositionGraphPlain(graph), stderr: "" }
   }
