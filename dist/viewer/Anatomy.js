@@ -114,16 +114,35 @@ export function Anatomy({ story }) {
         }
         let live = true;
         let frame = 0;
+        let timer;
+        let lastSignature = "";
         const pinned = [...area.querySelectorAll("[data-slot]")].filter(visible);
+        if (pinned.length === 0) {
+            return;
+        }
         // The outermost part pins to the left; the parts inside it take turns above and below.
         pinned.forEach((part, index) => part.setAttribute("data-speccer", `pin ${index === 0 ? "left" : index % 2 === 1 ? "top" : "bottom"}`));
+        const signature = () => pinned
+            .map((part) => {
+            const r = part.getBoundingClientRect();
+            return `${Math.round(r.left + window.scrollX)},${Math.round(r.top + window.scrollY)},${Math.round(r.width)},${Math.round(r.height)}`;
+        })
+            .join(";");
         const read = () => {
             const index = tokens(area);
             setParts(pinned.map((part) => ({ name: part.dataset.slot ?? part.localName, specs: measure(part, index) })));
         };
-        const draw = () => {
+        const draw = (force = false) => {
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(() => {
+                if (!live) {
+                    return;
+                }
+                const nextSignature = signature();
+                if (!force && nextSignature === lastSignature) {
+                    return;
+                }
+                lastSignature = nextSignature;
                 drawing = drawing.then(async () => {
                     if (live) {
                         removeSpeccer();
@@ -132,22 +151,35 @@ export function Anatomy({ story }) {
                 });
             });
         };
+        const scheduleDraw = () => {
+            if (timer !== undefined) {
+                clearTimeout(timer);
+            }
+            timer = setTimeout(() => {
+                timer = undefined;
+                draw();
+            }, 120);
+        };
         void document.fonts.ready.then(() => {
             if (live) {
                 read();
-                draw();
+                draw(true);
             }
         });
-        const resize = new ResizeObserver(draw);
-        resize.observe(document.body);
+        const resize = new ResizeObserver(scheduleDraw);
         resize.observe(area);
-        // A drawing wider than the page scrolls sideways, and the pins follow it.
-        area.addEventListener("scroll", draw);
+        window.addEventListener("resize", scheduleDraw);
+        // A drawing wider than the page scrolls sideways, and the pins follow once scrolling settles.
+        area.addEventListener("scroll", scheduleDraw, { passive: true });
         return () => {
             live = false;
             cancelAnimationFrame(frame);
+            if (timer !== undefined) {
+                clearTimeout(timer);
+            }
             resize.disconnect();
-            area.removeEventListener("scroll", draw);
+            window.removeEventListener("resize", scheduleDraw);
+            area.removeEventListener("scroll", scheduleDraw);
             removeSpeccer();
         };
     }, [story]);
