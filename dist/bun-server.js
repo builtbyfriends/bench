@@ -14,6 +14,7 @@ import { pathToFileURL } from "node:url";
 import { compile as compileMdx } from "@mdx-js/mdx";
 import { parseSync } from "oxc-parser";
 import { renderComponentDoc, renderLlmsIndex } from "./agent-docs.js";
+import { computeChangedReviewPayload } from "./changed.js";
 import { loadBenchConfig } from "./config.js";
 import { resolveDocForComponent } from "./doc-templates.js";
 import { buildManifest, resolveStoryDiskPath, slugify } from "./manifest.js";
@@ -345,6 +346,13 @@ export async function startBenchDevServer(rootDir, options = {}) {
     const stageEntry = join(devDir, "entry-stage.ts");
     const shellHtml = join(devDir, "shell.html");
     const stageHtml = join(devDir, "stage.html");
+    let cachedChanged = null;
+    const getChanged = () => {
+        if (!cachedChanged) {
+            cachedChanged = computeChangedReviewPayload(config.rootDir, currentManifest);
+        }
+        return cachedChanged;
+    };
     const syncRegistry = async () => {
         currentManifest = buildManifest({
             rootDir: config.rootDir,
@@ -352,6 +360,7 @@ export async function startBenchDevServer(rootDir, options = {}) {
             tokensManifest: config.tokensManifest,
             compose: config.composed
         });
+        cachedChanged = null;
         writeFileSync(registryFile, await generateRegistryCode(currentManifest, config.title, config.rootDir), "utf8");
     };
     await syncRegistry();
@@ -398,6 +407,13 @@ export async function startBenchDevServer(rootDir, options = {}) {
             "/llms.txt": () => new Response(renderLlmsIndex(config.rootDir, currentManifest), {
                 headers: {
                     "content-type": "text/plain; charset=utf-8",
+                    "access-control-allow-origin": "*",
+                    "cache-control": "no-store"
+                }
+            }),
+            "/_bench/changed.json": () => new Response(JSON.stringify(getChanged(), null, 2), {
+                headers: {
+                    "content-type": "application/json; charset=utf-8",
                     "access-control-allow-origin": "*",
                     "cache-control": "no-store"
                 }

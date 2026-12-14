@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process"
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import sharp from "sharp"
 import { afterEach, describe, expect, it } from "bun:test"
-import { findAffectedStories } from "../src/changed.ts"
+import { computeChangedReviewPayload, findAffectedStories } from "../src/changed.ts"
 import { renderDiffViewerHtml } from "../src/diff-viewer-html.ts"
 import { encodeScreenshotBuffer } from "../src/mcp/browser.ts"
 import { compareShotDirectories, diffPngBuffers } from "../src/pixel-diff.ts"
@@ -66,6 +67,61 @@ describe("changed import-graph detector", () => {
 
     const affected = findAffectedStories(root, ["src/tokens.ts"])
     expect(affected.map((story) => story.id)).toEqual(["components-button--default"])
+  })
+
+  it("computes git-diff review payloads with prop and story deltas (and empty when clean)", () => {
+    const root = makeTempDir("bench-changed-git-")
+    mkdirSync(join(root, "src"), { recursive: true })
+    const git = (args: ReadonlyArray<string>) =>
+      execFileSync("git", [...args], { cwd: root, stdio: "ignore" })
+
+    git(["init"])
+    git(["config", "user.email", "bench@test.local"])
+    git(["config", "user.name", "Bench Test"])
+
+    writeFileSync(
+      join(root, "src/Button.tsx"),
+      "export type ButtonProps = { label: string };\nexport function Button({ label }: ButtonProps) { return <button>{label}</button>; }\n",
+      "utf8"
+    )
+    writeFileSync(
+      join(root, "src/Button.stories.tsx"),
+      "import { Button } from './Button';\nexport default { title: 'Components/Button', component: Button };\nexport const Default = {};\n",
+      "utf8"
+    )
+    writeFileSync(
+      join(root, "src/Badge.stories.tsx"),
+      "export default { title: 'Components/Badge' };\nexport const Default = {};\n",
+      "utf8"
+    )
+    git(["add", "-A"])
+    git(["commit", "-m", "init"])
+
+    // Clean tree -> empty
+    const clean = computeChangedReviewPayload(root)
+    expect(clean.available).toBe(true)
+    expect(clean.affectedSlugs).toEqual([])
+    expect(clean.components).toEqual({})
+
+    // Edit Button prop + story -> detected with prop & story delta, Badge unaffected
+    writeFileSync(
+      join(root, "src/Button.tsx"),
+      "export type ButtonProps = { label: string; loading?: boolean };\nexport function Button({ label }: ButtonProps) { return <button>{label}</button>; }\n",
+      "utf8"
+    )
+    writeFileSync(
+      join(root, "src/Button.stories.tsx"),
+      "import { Button } from './Button';\nexport default { title: 'Components/Button', component: Button };\nexport const Default = {};\nexport const Loading = {};\n",
+      "utf8"
+    )
+
+    const dirty = computeChangedReviewPayload(root)
+    expect(dirty.affectedSlugs).toEqual(["components-button"])
+    const diff = dirty.components["components-button"]
+    expect(diff?.addedProps).toEqual(["loading"])
+    expect(diff?.addedStories).toEqual(["Loading"])
+    expect(diff?.summary).toBe("Changed · +1 prop · +1 story")
+    expect(dirty.components["components-badge"]).toBeUndefined()
   })
 })
 

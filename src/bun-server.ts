@@ -16,6 +16,8 @@ import { pathToFileURL } from "node:url"
 import { compile as compileMdx } from "@mdx-js/mdx"
 import { parseSync } from "oxc-parser"
 import { renderComponentDoc, renderLlmsIndex } from "./agent-docs.ts"
+import { computeChangedReviewPayload } from "./changed.ts"
+import type { ChangedReviewPayload } from "./changed.ts"
 import { loadBenchConfig } from "./config.ts"
 import type { ResolvedBenchConfig } from "./config.ts"
 import { resolveDocForComponent } from "./doc-templates.ts"
@@ -447,6 +449,14 @@ export async function startBenchDevServer(
   const shellHtml = join(devDir, "shell.html")
   const stageHtml = join(devDir, "stage.html")
 
+  let cachedChanged: ChangedReviewPayload | null = null
+  const getChanged = (): ChangedReviewPayload => {
+    if (!cachedChanged) {
+      cachedChanged = computeChangedReviewPayload(config.rootDir, currentManifest)
+    }
+    return cachedChanged
+  }
+
   const syncRegistry = async (): Promise<void> => {
     currentManifest = buildManifest({
       rootDir: config.rootDir,
@@ -454,6 +464,7 @@ export async function startBenchDevServer(
       tokensManifest: config.tokensManifest,
       compose: config.composed
     })
+    cachedChanged = null
     writeFileSync(
       registryFile,
       await generateRegistryCode(currentManifest, config.title, config.rootDir),
@@ -517,6 +528,14 @@ export async function startBenchDevServer(
         new Response(renderLlmsIndex(config.rootDir, currentManifest), {
           headers: {
             "content-type": "text/plain; charset=utf-8",
+            "access-control-allow-origin": "*",
+            "cache-control": "no-store"
+          }
+        }),
+      "/_bench/changed.json": () =>
+        new Response(JSON.stringify(getChanged(), null, 2), {
+          headers: {
+            "content-type": "application/json; charset=utf-8",
             "access-control-allow-origin": "*",
             "cache-control": "no-store"
           }

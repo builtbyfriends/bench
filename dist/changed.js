@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { parseSync } from "oxc-parser";
 import { fastScanImportSpecifiers } from "./bun-native.js";
-import { buildManifest } from "./manifest.js";
+import { buildManifest, slugify } from "./manifest.js";
 function resolveRelativeImport(fromFile, specifier) {
     if (!specifier.startsWith(".")) {
         return undefined;
@@ -90,7 +91,7 @@ export function findAffectedStories(rootDir, changedFiles) {
     return affected;
 }
 export function findChangedStoriesAgainstGit(rootDir, baseRef = "HEAD") {
-    const resolvedRoot = resolve(rootDir);
+    const resolvedRoot = existsSync(rootDir) ? realpathSync(resolve(rootDir)) : resolve(rootDir);
     const gitRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
         cwd: resolvedRoot,
         encoding: "utf8"
@@ -114,6 +115,261 @@ export function findChangedStoriesAgainstGit(rootDir, baseRef = "HEAD") {
         base: baseRef,
         changedFiles: relChanged,
         affectedStories
+    };
+}
+function readGitFileAtRef(gitRoot, absPath, baseRef) {
+    const gitRel = relative(gitRoot, absPath).replaceAll("\\", "/");
+    if (gitRel.startsWith(".."))
+        return null;
+    try {
+        return execFileSync("git", ["show", `${baseRef}:${gitRel}`], {
+            cwd: gitRoot,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"]
+        });
+    }
+    catch {
+        return null;
+    }
+}
+function extractPropTypesFromSource(source, componentName) {
+    const out = new Map();
+    try {
+        const parsed = parseSync("comp.tsx", source, { sourceType: "module" });
+        const targetNames = new Set([`${componentName}Props`, "Props"]);
+        const readMembers = (members) => {
+            for (const member of members) {
+                if (member.type !== "TSPropertySignature")
+                    continue;
+                const key = member.key;
+                const name = key?.type === "Identifier" ? key.name : key?.type === "Literal" ? String(key.value) : undefined;
+                if (!name)
+                    continue;
+                const typeAnn = member.typeAnnotation;
+                const start = typeAnn?.typeAnnotation?.start;
+                const end = typeAnn?.typeAnnotation?.end;
+                const typeText = typeof start === "number" && typeof end === "number"
+                    ? source.slice(start, end).replace(/\s+/g, " ").trim()
+                    : "unknown";
+                const optional = member.optional === true ? "?" : "";
+                out.set(name, `${optional}:${typeText}`);
+            }
+        };
+        for (const stmt of parsed.program.body) {
+            const decl = (stmt.type === "ExportNamedDeclaration" ? stmt.declaration : stmt);
+            if (!decl)
+                continue;
+            const id = decl.id;
+            if (!id?.name || !targetNames.has(id.name))
+                continue;
+            if (decl.type === "TSInterfaceDeclaration") {
+                const body = decl.body;
+                if (body?.body)
+                    readMembers(body.body);
+            }
+            else if (decl.type === "TSTypeAliasDeclaration") {
+                const ann = decl.typeAnnotation;
+                if (ann?.type === "TSTypeLiteral" && ann.members)
+                    readMembers(ann.members);
+            }
+        }
+    }
+    catch {
+        // Ignore parse failures on partial edits
+    }
+    return out;
+}
+function extractStoryExportsFromSource(source) {
+    const names = new Set();
+    try {
+        const parsed = parseSync("story.tsx", source, { sourceType: "module" });
+        for (const stmt of parsed.program.body) {
+            if (stmt.type !== "ExportNamedDeclaration")
+                continue;
+            const decl = stmt.declaration;
+            if (!decl)
+                continue;
+            if (decl.type === "VariableDeclaration") {
+                for (const item of decl.declarations ?? []) {
+                    const id = item.id;
+                    if (id?.name)
+                        names.add(id.name);
+                }
+            }
+            else if (decl.type === "FunctionDeclaration") {
+                const id = decl.id;
+                if (id?.name)
+                    names.add(id.name);
+            }
+        }
+    }
+    catch {
+        // Ignore parse failures on partial edits
+    }
+    return names;
+}
+function formatDiffSummary(diff) {
+    const parts = [];
+    if (diff.addedProps.length > 0)
+        parts.push(`+${diff.addedProps.length} prop${diff.addedProps.length === 1 ? "" : "s"}`);
+    if (diff.removedProps.length > 0)
+        parts.push(`-${diff.removedProps.length} prop${diff.removedProps.length === 1 ? "" : "s"}`);
+    if (diff.changedProps.length > 0)
+        parts.push(`~${diff.changedProps.length} prop${diff.changedProps.length === 1 ? "" : "s"}`);
+    if (diff.addedStories.length > 0)
+        parts.push(`+${diff.addedStories.length} stor${diff.addedStories.length === 1 ? "y" : "ies"}`);
+    if (diff.removedStories.length > 0)
+        parts.push(`-${diff.removedStories.length} stor${diff.removedStories.length === 1 ? "y" : "ies"}`);
+    if (parts.length === 0) {
+        parts.push(`${diff.files.length} file${diff.files.length === 1 ? "" : "s"}`);
+    }
+    return `Changed · ${parts.join(" · ")}`;
+}
+export function computeChangedReviewPayload(rootDir, manifest, baseRef = "HEAD") {
+    const resolvedRoot = existsSync(rootDir) ? realpathSync(resolve(rootDir)) : resolve(rootDir);
+    let gitRoot;
+    try {
+        gitRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+            cwd: resolvedRoot,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"]
+        }).trim();
+    }
+    catch {
+        return {
+            available: false,
+            base: baseRef,
+            changedFiles: [],
+            affectedSlugs: [],
+            affectedStoryIds: [],
+            components: {}
+        };
+    }
+    let trackedRaw = "";
+    let untrackedRaw = "";
+    try {
+        trackedRaw = execFileSync("git", ["diff", "--name-only", baseRef], {
+            cwd: gitRoot,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"]
+        });
+        untrackedRaw = execFileSync("git", ["ls-files", "--others", "--exclude-standard"], {
+            cwd: gitRoot,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"]
+        });
+    }
+    catch {
+        return {
+            available: false,
+            base: baseRef,
+            changedFiles: [],
+            affectedSlugs: [],
+            affectedStoryIds: [],
+            components: {}
+        };
+    }
+    const absChanged = [...trackedRaw.split(/\r?\n/), ...untrackedRaw.split(/\r?\n/)].flatMap((line) => {
+        const trimmed = line.trim();
+        return trimmed.length > 0 ? [resolve(gitRoot, trimmed)] : [];
+    });
+    const uniqueAbs = [...new Set(absChanged)].toSorted();
+    const changedSet = new Set(uniqueAbs);
+    const relChanged = uniqueAbs.map((absPath) => relative(resolvedRoot, absPath).replaceAll("\\", "/"));
+    const activeManifest = manifest ?? buildManifest({ rootDir: resolvedRoot });
+    const importCache = new Map();
+    const affectedSlugs = [];
+    const affectedStoryIds = [];
+    const components = {};
+    for (const component of activeManifest.components) {
+        if (component.source)
+            continue;
+        const absStoryFile = resolve(resolvedRoot, component.storyFile);
+        const deps = collectTransitiveDependencies(absStoryFile, importCache);
+        const mdxCandidate = absStoryFile.replace(/\.stories\.[jt]sx?$/, ".mdx");
+        if (existsSync(mdxCandidate)) {
+            deps.add(mdxCandidate);
+        }
+        const touchedAbs = [];
+        for (const dep of deps) {
+            if (changedSet.has(dep)) {
+                touchedAbs.push(dep);
+            }
+        }
+        if (touchedAbs.length === 0)
+            continue;
+        const slug = slugify(component.title);
+        affectedSlugs.push(slug);
+        for (const story of component.stories) {
+            affectedStoryIds.push(story.id);
+        }
+        const addedProps = [];
+        const removedProps = [];
+        const changedProps = [];
+        if (component.componentFile) {
+            const absCompFile = resolve(resolvedRoot, component.componentFile);
+            if (changedSet.has(absCompFile) && existsSync(absCompFile)) {
+                const prevSrc = readGitFileAtRef(gitRoot, absCompFile, baseRef);
+                if (prevSrc !== null) {
+                    const prevProps = extractPropTypesFromSource(prevSrc, component.name);
+                    const currProps = extractPropTypesFromSource(readFileSync(absCompFile, "utf8"), component.name);
+                    for (const [name, sig] of currProps) {
+                        if (!prevProps.has(name))
+                            addedProps.push(name);
+                        else if (prevProps.get(name) !== sig)
+                            changedProps.push(name);
+                    }
+                    for (const name of prevProps.keys()) {
+                        if (!currProps.has(name))
+                            removedProps.push(name);
+                    }
+                }
+            }
+        }
+        const addedStories = [];
+        const removedStories = [];
+        if (changedSet.has(absStoryFile) && existsSync(absStoryFile)) {
+            const prevStorySrc = readGitFileAtRef(gitRoot, absStoryFile, baseRef);
+            if (prevStorySrc !== null) {
+                const prevStories = extractStoryExportsFromSource(prevStorySrc);
+                const currStories = extractStoryExportsFromSource(readFileSync(absStoryFile, "utf8"));
+                for (const name of currStories) {
+                    if (!prevStories.has(name))
+                        addedStories.push(name);
+                }
+                for (const name of prevStories) {
+                    if (!currStories.has(name))
+                        removedStories.push(name);
+                }
+            }
+        }
+        const touchedRel = touchedAbs.map((p) => relative(resolvedRoot, p).replaceAll("\\", "/")).toSorted();
+        components[slug] = {
+            slug,
+            name: component.name,
+            files: touchedRel,
+            addedProps: addedProps.toSorted(),
+            removedProps: removedProps.toSorted(),
+            changedProps: changedProps.toSorted(),
+            addedStories: addedStories.toSorted(),
+            removedStories: removedStories.toSorted(),
+            summary: formatDiffSummary({
+                files: touchedRel,
+                addedProps,
+                removedProps,
+                changedProps,
+                addedStories,
+                removedStories
+            })
+        };
+    }
+    return {
+        available: true,
+        base: baseRef,
+        changedFiles: relChanged,
+        affectedSlugs: affectedSlugs.toSorted(),
+        affectedStoryIds: affectedStoryIds.toSorted(),
+        components
     };
 }
 //# sourceMappingURL=changed.js.map

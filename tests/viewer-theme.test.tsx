@@ -252,4 +252,96 @@ describe("Bench standalone design system", () => {
     )
     expect(container.querySelector(".bench-shell")?.getAttribute("data-sidebar")).toBe("hidden")
   })
+
+  it("shows Changed (N) filter, sidebar dots, and toolbar diff pill when components changed (and hides them when clean)", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1400 })
+    const registry = {
+      title: "Bench",
+      manifest: {
+        rootDir: "/tmp/bench",
+        generatedAt: "2026-01-01T00:00:00.000Z",
+        components: [
+          {
+            name: "Button",
+            title: "Components/Button",
+            storyFile: "src/Button.stories.tsx",
+            props: [],
+            stories: [
+              { id: "components-button--default", exportName: "Default", name: "Default", title: "Components/Button", filePath: "src/Button.stories.tsx", line: 1, tags: [] }
+            ]
+          },
+          {
+            name: "Badge",
+            title: "Components/Badge",
+            storyFile: "src/Badge.stories.tsx",
+            props: [],
+            stories: [
+              { id: "components-badge--default", exportName: "Default", name: "Default", title: "Components/Badge", filePath: "src/Badge.stories.tsx", line: 1, tags: [] }
+            ]
+          }
+        ],
+        stories: [
+          { id: "components-button--default", exportName: "Default", name: "Default", title: "Components/Button", filePath: "src/Button.stories.tsx", line: 1, tags: [] },
+          { id: "components-badge--default", exportName: "Default", name: "Default", title: "Components/Badge", filePath: "src/Badge.stories.tsx", line: 1, tags: [] }
+        ]
+      },
+      storyLoaders: {},
+      docLoaders: {}
+    }
+
+    // Inverted: clean tree -> no Changed toggle or pill
+    const cleanView = render(
+      <ViewerApp
+        registry={registry}
+        initialChanged={{
+          available: true,
+          base: "HEAD",
+          changedFiles: [],
+          affectedSlugs: [],
+          affectedStoryIds: [],
+          components: {}
+        }}
+      />
+    )
+    expect(screen.queryByRole("button", { name: /Changed \(/i })).toBeNull()
+    expect(cleanView.container.querySelector("[data-bench-changed-pill]")).toBeNull()
+    cleanup()
+
+    // Positive: Button changed -> Changed (1) toggle filters out Badge, toolbar shows diff pill
+    const dirtyView = render(
+      <ViewerApp
+        registry={registry}
+        initialChanged={{
+          available: true,
+          base: "HEAD",
+          changedFiles: ["src/Button.tsx"],
+          affectedSlugs: ["components-button"],
+          affectedStoryIds: ["components-button--default"],
+          components: {
+            "components-button": {
+              slug: "components-button",
+              name: "Button",
+              files: ["src/Button.tsx"],
+              addedProps: ["loading"],
+              removedProps: [],
+              changedProps: [],
+              addedStories: [],
+              removedStories: [],
+              summary: "Changed · +1 prop"
+            }
+          }
+        }}
+      />
+    )
+
+    const pill = dirtyView.container.querySelector("[data-bench-changed-pill]")
+    expect(pill?.textContent).toContain("Changed · +1 prop")
+    expect(screen.getByRole("option", { name: "Badge" })).toBeTruthy()
+
+    const toggle = screen.getByRole("button", { name: /Changed \(1\)/i })
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute("aria-pressed")).toBe("true")
+    expect(screen.queryByRole("option", { name: "Badge" })).toBeNull()
+    expect(screen.getByRole("option", { name: /Button/i })).toBeTruthy()
+  })
 })

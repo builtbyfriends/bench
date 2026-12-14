@@ -275,9 +275,24 @@ function stepNavigation(groups, currentKey, direction) {
     const nextIndex = currentIndex === -1 ? 0 : (currentIndex + delta + flatItems.length) % flatItems.length;
     return flatItems[nextIndex] ?? null;
 }
-function ViewerSidebar({ title, query, onQueryChange, groups, selectedKey, onSelect, searchInputRef, navRef, overlay = false }) {
+function formatChangedTooltip(diff) {
+    const lines = [`Changed files (${diff.files.length}):`, ...diff.files.map((f) => `  • ${f}`)];
+    if (diff.addedProps.length > 0)
+        lines.push(`Added props: ${diff.addedProps.join(", ")}`);
+    if (diff.removedProps.length > 0)
+        lines.push(`Removed props: ${diff.removedProps.join(", ")}`);
+    if (diff.changedProps.length > 0)
+        lines.push(`Changed props: ${diff.changedProps.join(", ")}`);
+    if (diff.addedStories.length > 0)
+        lines.push(`Added stories: ${diff.addedStories.join(", ")}`);
+    if (diff.removedStories.length > 0)
+        lines.push(`Removed stories: ${diff.removedStories.join(", ")}`);
+    return lines.join("\n");
+}
+function ViewerSidebar({ title, query, onQueryChange, groups, selectedKey, onSelect, searchInputRef, navRef, changedComponents, changedOnly, onToggleChangedOnly, overlay = false }) {
     const items = new Map(groups.flatMap((group) => group.items.map((item) => [item.key, item])));
-    return (_jsxs("nav", { className: "bench-sidebar", "data-mode": overlay ? "overlay" : "docked", "aria-label": title, children: [_jsx("div", { className: "bench-sidebar-header", children: _jsx("span", { className: "bench-title", children: title }) }), _jsxs("div", { className: "bench-sidebar-body", children: [_jsx("div", { className: "bench-sidebar-search", children: _jsx(Input, { ref: searchInputRef, type: "search", "aria-label": "Search", placeholder: "Search", value: query, onValueChange: onQueryChange }) }), _jsx("div", { ref: navRef, className: "bench-nav", children: groups.map((group) => {
+    const changedCount = Object.keys(changedComponents).length;
+    return (_jsxs("nav", { className: "bench-sidebar", "data-mode": overlay ? "overlay" : "docked", "aria-label": title, children: [_jsx("div", { className: "bench-sidebar-header", children: _jsx("span", { className: "bench-title", children: title }) }), _jsxs("div", { className: "bench-sidebar-body", children: [_jsxs("div", { className: "bench-sidebar-search", children: [_jsx(Input, { ref: searchInputRef, type: "search", "aria-label": "Search", placeholder: "Search", value: query, onValueChange: onQueryChange }), changedCount > 0 ? (_jsxs("button", { type: "button", className: "bench-changed-toggle", "aria-pressed": changedOnly, "data-active": changedOnly ? "true" : undefined, onClick: onToggleChangedOnly, children: [_jsx("span", { className: "bench-nav-changed-dot", "aria-hidden": "true" }), _jsxs("span", { children: ["Changed (", changedCount, ")"] })] })) : null] }), _jsx("div", { ref: navRef, className: "bench-nav", children: groups.map((group) => {
                             const selected = group.items.some((item) => item.key === selectedKey) ? selectedKey : null;
                             return (_jsxs("section", { className: "bench-group", "aria-label": group.category, children: [_jsx("p", { className: "bench-group-title", children: group.category }), _jsx(Listbox, { "aria-label": group.category, value: selected, onValueChange: (value) => {
                                             if (typeof value !== "string") {
@@ -287,11 +302,14 @@ function ViewerSidebar({ title, query, onQueryChange, groups, selectedKey, onSel
                                             if (next) {
                                                 onSelect(next);
                                             }
-                                        }, children: group.items.map((item) => (_jsxs(ListboxItem, { value: item.key, "aria-current": item.key === selectedKey ? "page" : undefined, "data-composed": item.sourceLabel ? "true" : undefined, children: [item.icon ? _jsx(Icon, { name: item.icon }) : null, _jsx("span", { className: "bench-nav-label", children: item.label }), item.sourceLabel ? (_jsx("span", { className: "bench-nav-source", title: `Composed from ${item.sourceLabel}`, children: item.sourceLabel })) : null] }, item.key))) })] }, group.category));
+                                        }, children: group.items.map((item) => {
+                                            const diff = item.kind === "component" ? changedComponents[item.slug] : undefined;
+                                            return (_jsxs(ListboxItem, { value: item.key, "aria-current": item.key === selectedKey ? "page" : undefined, "data-composed": item.sourceLabel ? "true" : undefined, "data-changed": diff ? "true" : undefined, children: [item.icon ? _jsx(Icon, { name: item.icon }) : null, _jsx("span", { className: "bench-nav-label", children: item.label }), diff ? (_jsx("span", { className: "bench-nav-changed-dot", "aria-label": diff.summary, title: formatChangedTooltip(diff) })) : null, item.sourceLabel ? (_jsx("span", { className: "bench-nav-source", title: `Composed from ${item.sourceLabel}`, children: item.sourceLabel })) : null] }, item.key));
+                                        }) })] }, group.category));
                         }) }), _jsxs("p", { className: "bench-hint", children: [_jsx("kbd", { className: "bench-kbd", children: "\u2191" }), _jsx("kbd", { className: "bench-kbd", children: "\u2193" }), _jsx("span", { children: "page" }), _jsx("kbd", { className: "bench-kbd", children: "/" }), _jsx("span", { children: "search" })] })] })] }));
 }
-function ViewerToolbar({ title, theme, onThemeChange, viewport, onViewportChange, openHref, sidebarVisible, onToggleSidebar }) {
-    return (_jsxs("header", { className: "bench-toolbar", children: [_jsx(Button, { "data-variant": "ghost", "data-icon-only": "", "aria-label": sidebarVisible ? "Hide sidebar" : "Show sidebar", "aria-expanded": sidebarVisible, title: sidebarVisible ? "Hide sidebar" : "Show sidebar", onClick: onToggleSidebar, children: _jsx(Icon, { name: "sidebar" }) }), _jsx("span", { className: "bench-title", children: title }), _jsx("span", { className: "bench-toolbar-spacer" }), _jsxs(SegmentedControl, { "aria-label": "Viewport", value: viewport, onValueChange: (value) => {
+function ViewerToolbar({ title, theme, onThemeChange, viewport, onViewportChange, openHref, sidebarVisible, onToggleSidebar, activeDiff }) {
+    return (_jsxs("header", { className: "bench-toolbar", children: [_jsx(Button, { "data-variant": "ghost", "data-icon-only": "", "aria-label": sidebarVisible ? "Hide sidebar" : "Show sidebar", "aria-expanded": sidebarVisible, title: sidebarVisible ? "Hide sidebar" : "Show sidebar", onClick: onToggleSidebar, children: _jsx(Icon, { name: "sidebar" }) }), _jsx("span", { className: "bench-title", children: title }), activeDiff ? (_jsxs("span", { className: "bench-changed-pill", "data-bench-changed-pill": "true", title: formatChangedTooltip(activeDiff), children: [_jsx("span", { className: "bench-nav-changed-dot", "aria-hidden": "true" }), _jsx("span", { children: activeDiff.summary })] })) : null, _jsx("span", { className: "bench-toolbar-spacer" }), _jsxs(SegmentedControl, { "aria-label": "Viewport", value: viewport, onValueChange: (value) => {
                     const parsed = viewportSchema.safeParse(value);
                     if (parsed.success) {
                         onViewportChange(parsed.data);
@@ -425,16 +443,24 @@ function useShellKeyboardNav({ enabled, groups, selectedKey, select, searchInput
         return () => window.removeEventListener("keydown", onKeyDown);
     }, [enabled, searchInputRef, select, selectedKey, groups, onFocusSearch, onEscape]);
 }
-function filterNavGroups(pages, components, query) {
+function filterNavGroups(pages, components, query, changedSlugs) {
     const lowered = query.trim().toLowerCase();
-    if (!lowered) {
-        return groupNavItems(pages, components);
-    }
-    return groupNavItems(pages.filter((page) => page.title.toLowerCase().includes(lowered) || page.group.toLowerCase().includes(lowered)), components.filter((component) => component.name.toLowerCase().includes(lowered) ||
-        component.title.toLowerCase().includes(lowered) ||
-        (component.source?.label.toLowerCase().includes(lowered) ?? false) ||
-        (component.source?.package.toLowerCase().includes(lowered) ?? false) ||
-        component.stories.some((story) => story.name.toLowerCase().includes(lowered))));
+    const filteredPages = changedSlugs
+        ? []
+        : !lowered
+            ? pages
+            : pages.filter((page) => page.title.toLowerCase().includes(lowered) || page.group.toLowerCase().includes(lowered));
+    const scopedComponents = changedSlugs
+        ? components.filter((component) => changedSlugs.has(componentRouteSlug(component)))
+        : components;
+    const filteredComponents = !lowered
+        ? scopedComponents
+        : scopedComponents.filter((component) => component.name.toLowerCase().includes(lowered) ||
+            component.title.toLowerCase().includes(lowered) ||
+            (component.source?.label.toLowerCase().includes(lowered) ?? false) ||
+            (component.source?.package.toLowerCase().includes(lowered) ?? false) ||
+            component.stories.some((story) => story.name.toLowerCase().includes(lowered)));
+    return groupNavItems(filteredPages, filteredComponents);
 }
 function buildDocHref(target, theme) {
     if (!target) {
@@ -474,12 +500,14 @@ function ViewerFrame({ frameRef, src, title, viewport, onLoad }) {
     return (_jsx("div", { className: "bench-stage", children: _jsx("div", { className: cx("bench-page", viewport === "desktop" && "bench-page-desktop", viewport === "mobile" && "bench-page-mobile"), children: src ? (_jsx("iframe", { ref: frameRef, title: title, src: src, onLoad: onLoad, className: "bench-frame" })) : (_jsx("div", { className: "bench-empty", children: _jsx("span", { className: "bench-muted", children: "Add a *.stories.tsx file to get started." }) })) }) }));
 }
 const EMPTY_PAGES = [];
-export function ViewerApp({ registry, pages = EMPTY_PAGES, decorators, defaultLayout, packageName }) {
+export function ViewerApp({ registry, pages = EMPTY_PAGES, decorators, defaultLayout, packageName, initialChanged }) {
     const [initial] = useState(() => parseRoute(window.location));
     const [selectedStoryId, setSelectedStoryId] = useState(initial.storyId ?? registry.manifest.stories[0]?.id ?? null);
     const [target, setTarget] = useState(() => findInitialTarget(registry.manifest, pages, initial));
     const [theme, setTheme] = useState(initial.theme);
     const [query, setQuery] = useState("");
+    const [changedReview, setChangedReview] = useState(initialChanged ?? null);
+    const [changedOnly, setChangedOnly] = useState(false);
     const [viewport, setViewport] = useState("auto");
     const [shellWidth, setShellWidth] = useState(() => window.innerWidth);
     const [overflowRequiredWidth, setOverflowRequiredWidth] = useState(0);
@@ -501,6 +529,36 @@ export function ViewerApp({ registry, pages = EMPTY_PAGES, decorators, defaultLa
         window.addEventListener("resize", onResize);
         return () => window.removeEventListener("resize", onResize);
     }, [initial.mode]);
+    useEffect(() => {
+        if (initial.mode !== "shell" || initialChanged !== undefined) {
+            return;
+        }
+        let active = true;
+        const loadChanged = () => {
+            if (typeof fetch !== "function")
+                return;
+            fetch("/_bench/changed.json", { cache: "no-store" })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((payload) => {
+                if (active && payload && payload.available) {
+                    setChangedReview(payload);
+                }
+            })
+                .catch(() => { });
+        };
+        loadChanged();
+        const onVisibility = () => {
+            if (document.visibilityState === "visible")
+                loadChanged();
+        };
+        window.addEventListener("focus", loadChanged);
+        document.addEventListener("visibilitychange", onVisibility);
+        return () => {
+            active = false;
+            window.removeEventListener("focus", loadChanged);
+            document.removeEventListener("visibilitychange", onVisibility);
+        };
+    }, [initial.mode, initialChanged]);
     useEffect(() => {
         navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: "center" });
     }, []);
@@ -540,8 +598,14 @@ export function ViewerApp({ registry, pages = EMPTY_PAGES, decorators, defaultLa
         onTarget: handleTargetMessage,
         onOverflow: handleOverflowMessage
     });
-    const navGroups = filterNavGroups(pages, registry.manifest.components, query);
+    const changedComponents = changedReview?.components ?? {};
+    const changedSlugSet = changedOnly && Object.keys(changedComponents).length > 0
+        ? new Set(Object.keys(changedComponents))
+        : undefined;
+    const navGroups = filterNavGroups(pages, registry.manifest.components, query, changedSlugSet);
     const selectedKey = target ? targetKey(target) : null;
+    const activeDiff = target?.kind === "component" ? changedComponents[target.slug] : undefined;
+    const toggleChangedOnly = useCallback(() => setChangedOnly((prev) => !prev), []);
     useReportDocOverflow(initial.mode === "doc", selectedKey);
     const requiredWidth = viewport === "desktop"
         ? 1440 + SIDEBAR_WIDTH
@@ -610,7 +674,7 @@ export function ViewerApp({ registry, pages = EMPTY_PAGES, decorators, defaultLa
     if (initial.mode === "doc") {
         return (_jsx(DocView, { target: target, registry: registry, pages: pages, decorators: decorators, theme: theme, packageName: packageName }));
     }
-    const mainContent = (_jsxs("main", { className: "bench-main", "aria-label": "Preview", children: [_jsx(ViewerToolbar, { title: frameTitle(target, pages, registry.manifest), theme: theme, onThemeChange: changeTheme, viewport: viewport, onViewportChange: setViewport, openHref: buildDocHref(target, theme), sidebarVisible: sidebarVisible, onToggleSidebar: toggleSidebar }), _jsx(ViewerFrame, { frameRef: iframeRef, src: initialFrameSrc, title: frameTitle(target, pages, registry.manifest), viewport: viewport, onLoad: () => postTarget(iframeRef.current, target, theme) })] }));
-    return (_jsxs("div", { className: "bench-shell", "data-bench-chrome": "", "data-sidebar": dockedVisible ? "docked" : "hidden", children: [dockedVisible ? (_jsxs(Resizable, { className: "bench-resizable", autoSaveId: "bench-sidebar", children: [_jsx(ResizablePanel, { id: "sidebar", defaultSize: "240px", minSize: "180px", maxSize: "420px", className: "bench-sidebar-panel", children: _jsx(ViewerSidebar, { title: registry.title, query: query, onQueryChange: setQuery, groups: navGroups, selectedKey: selectedKey, onSelect: select, searchInputRef: searchInputRef, navRef: navRef }) }), _jsx(ResizableHandle, { "aria-label": "Resize sidebar", className: "bench-resize-handle" }), _jsx(ResizablePanel, { id: "main", minSize: "320px", className: "bench-main-panel", children: mainContent })] })) : (mainContent), overlayVisible ? (_jsxs(_Fragment, { children: [_jsx("div", { className: "bench-scrim", onClick: () => setManualSidebar(null), "aria-hidden": "true" }), _jsx(ViewerSidebar, { title: registry.title, query: query, onQueryChange: setQuery, groups: navGroups, selectedKey: selectedKey, onSelect: select, searchInputRef: searchInputRef, navRef: navRef, overlay: true })] })) : null] }));
+    const mainContent = (_jsxs("main", { className: "bench-main", "aria-label": "Preview", children: [_jsx(ViewerToolbar, { title: frameTitle(target, pages, registry.manifest), theme: theme, onThemeChange: changeTheme, viewport: viewport, onViewportChange: setViewport, openHref: buildDocHref(target, theme), sidebarVisible: sidebarVisible, onToggleSidebar: toggleSidebar, activeDiff: activeDiff }), _jsx(ViewerFrame, { frameRef: iframeRef, src: initialFrameSrc, title: frameTitle(target, pages, registry.manifest), viewport: viewport, onLoad: () => postTarget(iframeRef.current, target, theme) })] }));
+    return (_jsxs("div", { className: "bench-shell", "data-bench-chrome": "", "data-sidebar": dockedVisible ? "docked" : "hidden", children: [dockedVisible ? (_jsxs(Resizable, { className: "bench-resizable", autoSaveId: "bench-sidebar", children: [_jsx(ResizablePanel, { id: "sidebar", defaultSize: "240px", minSize: "180px", maxSize: "420px", className: "bench-sidebar-panel", children: _jsx(ViewerSidebar, { title: registry.title, query: query, onQueryChange: setQuery, groups: navGroups, selectedKey: selectedKey, onSelect: select, searchInputRef: searchInputRef, navRef: navRef, changedComponents: changedComponents, changedOnly: changedOnly, onToggleChangedOnly: toggleChangedOnly }) }), _jsx(ResizableHandle, { "aria-label": "Resize sidebar", className: "bench-resize-handle" }), _jsx(ResizablePanel, { id: "main", minSize: "320px", className: "bench-main-panel", children: mainContent })] })) : (mainContent), overlayVisible ? (_jsxs(_Fragment, { children: [_jsx("div", { className: "bench-scrim", onClick: () => setManualSidebar(null), "aria-hidden": "true" }), _jsx(ViewerSidebar, { title: registry.title, query: query, onQueryChange: setQuery, groups: navGroups, selectedKey: selectedKey, onSelect: select, searchInputRef: searchInputRef, navRef: navRef, changedComponents: changedComponents, changedOnly: changedOnly, onToggleChangedOnly: toggleChangedOnly, overlay: true })] })) : null] }));
 }
 //# sourceMappingURL=ViewerApp.js.map

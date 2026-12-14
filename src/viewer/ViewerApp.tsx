@@ -10,6 +10,7 @@ import {
   SegmentedControlItem
 } from "@ui-sdk/react/segmented-control"
 import { z } from "zod"
+import type { ChangedComponentDiff, ChangedReviewPayload } from "../changed.ts"
 import { resolveStoryExport } from "../csf.ts"
 import type { ResolvedStory, StoryLayout, StoryModuleValue, ViewerDecorator } from "../csf.ts"
 import type { ComponentEntry, ComponentManifest, StoryEntry } from "../manifest.ts"
@@ -440,6 +441,16 @@ function stepNavigation(
   return flatItems[nextIndex] ?? null
 }
 
+function formatChangedTooltip(diff: ChangedComponentDiff): string {
+  const lines: Array<string> = [`Changed files (${diff.files.length}):`, ...diff.files.map((f) => `  • ${f}`)]
+  if (diff.addedProps.length > 0) lines.push(`Added props: ${diff.addedProps.join(", ")}`)
+  if (diff.removedProps.length > 0) lines.push(`Removed props: ${diff.removedProps.join(", ")}`)
+  if (diff.changedProps.length > 0) lines.push(`Changed props: ${diff.changedProps.join(", ")}`)
+  if (diff.addedStories.length > 0) lines.push(`Added stories: ${diff.addedStories.join(", ")}`)
+  if (diff.removedStories.length > 0) lines.push(`Removed stories: ${diff.removedStories.join(", ")}`)
+  return lines.join("\n")
+}
+
 function ViewerSidebar({
   title,
   query,
@@ -449,6 +460,9 @@ function ViewerSidebar({
   onSelect,
   searchInputRef,
   navRef,
+  changedComponents,
+  changedOnly,
+  onToggleChangedOnly,
   overlay = false
 }: {
   title: string
@@ -459,9 +473,13 @@ function ViewerSidebar({
   onSelect: (target: DocTarget) => void
   searchInputRef: RefObject<HTMLInputElement | null>
   navRef: RefObject<HTMLElement | null>
+  changedComponents: Readonly<Record<string, ChangedComponentDiff>>
+  changedOnly: boolean
+  onToggleChangedOnly: () => void
   overlay?: boolean
 }): ReactElement {
   const items = new Map(groups.flatMap((group) => group.items.map((item) => [item.key, item] as const)))
+  const changedCount = Object.keys(changedComponents).length
   return (
     <nav className="bench-sidebar" data-mode={overlay ? "overlay" : "docked"} aria-label={title}>
       <div className="bench-sidebar-header">
@@ -477,6 +495,18 @@ function ViewerSidebar({
             value={query}
             onValueChange={onQueryChange}
           />
+          {changedCount > 0 ? (
+            <button
+              type="button"
+              className="bench-changed-toggle"
+              aria-pressed={changedOnly}
+              data-active={changedOnly ? "true" : undefined}
+              onClick={onToggleChangedOnly}
+            >
+              <span className="bench-nav-changed-dot" aria-hidden="true" />
+              <span>Changed ({changedCount})</span>
+            </button>
+          ) : null}
         </div>
         <div ref={navRef as RefObject<HTMLDivElement | null>} className="bench-nav">
           {groups.map((group) => {
@@ -497,22 +527,33 @@ function ViewerSidebar({
                     }
                   }}
                 >
-                  {group.items.map((item) => (
-                    <ListboxItem
-                      key={item.key}
-                      value={item.key}
-                      aria-current={item.key === selectedKey ? "page" : undefined}
-                      data-composed={item.sourceLabel ? "true" : undefined}
-                    >
-                      {item.icon ? <Icon name={item.icon} /> : null}
-                      <span className="bench-nav-label">{item.label}</span>
-                      {item.sourceLabel ? (
-                        <span className="bench-nav-source" title={`Composed from ${item.sourceLabel}`}>
-                          {item.sourceLabel}
-                        </span>
-                      ) : null}
-                    </ListboxItem>
-                  ))}
+                  {group.items.map((item) => {
+                    const diff = item.kind === "component" ? changedComponents[item.slug] : undefined
+                    return (
+                      <ListboxItem
+                        key={item.key}
+                        value={item.key}
+                        aria-current={item.key === selectedKey ? "page" : undefined}
+                        data-composed={item.sourceLabel ? "true" : undefined}
+                        data-changed={diff ? "true" : undefined}
+                      >
+                        {item.icon ? <Icon name={item.icon} /> : null}
+                        <span className="bench-nav-label">{item.label}</span>
+                        {diff ? (
+                          <span
+                            className="bench-nav-changed-dot"
+                            aria-label={diff.summary}
+                            title={formatChangedTooltip(diff)}
+                          />
+                        ) : null}
+                        {item.sourceLabel ? (
+                          <span className="bench-nav-source" title={`Composed from ${item.sourceLabel}`}>
+                            {item.sourceLabel}
+                          </span>
+                        ) : null}
+                      </ListboxItem>
+                    )
+                  })}
                 </Listbox>
               </section>
             )
@@ -538,7 +579,8 @@ function ViewerToolbar({
   onViewportChange,
   openHref,
   sidebarVisible,
-  onToggleSidebar
+  onToggleSidebar,
+  activeDiff
 }: {
   title: string
   theme: ViewerTheme
@@ -548,6 +590,7 @@ function ViewerToolbar({
   openHref: string | null
   sidebarVisible: boolean
   onToggleSidebar: () => void
+  activeDiff?: ChangedComponentDiff | undefined
 }): ReactElement {
   return (
     <header className="bench-toolbar">
@@ -562,6 +605,16 @@ function ViewerToolbar({
         <Icon name="sidebar" />
       </Button>
       <span className="bench-title">{title}</span>
+      {activeDiff ? (
+        <span
+          className="bench-changed-pill"
+          data-bench-changed-pill="true"
+          title={formatChangedTooltip(activeDiff)}
+        >
+          <span className="bench-nav-changed-dot" aria-hidden="true" />
+          <span>{activeDiff.summary}</span>
+        </span>
+      ) : null}
       <span className="bench-toolbar-spacer" />
       <SegmentedControl
         aria-label="Viewport"
@@ -786,25 +839,31 @@ function useShellKeyboardNav({
 function filterNavGroups(
   pages: ReadonlyArray<ViewerPage>,
   components: ReadonlyArray<ComponentEntry>,
-  query: string
+  query: string,
+  changedSlugs?: ReadonlySet<string>
 ): ReadonlyArray<SidebarGroupEntry> {
   const lowered = query.trim().toLowerCase()
-  if (!lowered) {
-    return groupNavItems(pages, components)
-  }
-  return groupNavItems(
-    pages.filter(
-      (page) => page.title.toLowerCase().includes(lowered) || page.group.toLowerCase().includes(lowered)
-    ),
-    components.filter(
-      (component) =>
-        component.name.toLowerCase().includes(lowered) ||
-        component.title.toLowerCase().includes(lowered) ||
-        (component.source?.label.toLowerCase().includes(lowered) ?? false) ||
-        (component.source?.package.toLowerCase().includes(lowered) ?? false) ||
-        component.stories.some((story) => story.name.toLowerCase().includes(lowered))
-    )
-  )
+  const filteredPages = changedSlugs
+    ? []
+    : !lowered
+      ? pages
+      : pages.filter(
+          (page) => page.title.toLowerCase().includes(lowered) || page.group.toLowerCase().includes(lowered)
+        )
+  const scopedComponents = changedSlugs
+    ? components.filter((component) => changedSlugs.has(componentRouteSlug(component)))
+    : components
+  const filteredComponents = !lowered
+    ? scopedComponents
+    : scopedComponents.filter(
+        (component) =>
+          component.name.toLowerCase().includes(lowered) ||
+          component.title.toLowerCase().includes(lowered) ||
+          (component.source?.label.toLowerCase().includes(lowered) ?? false) ||
+          (component.source?.package.toLowerCase().includes(lowered) ?? false) ||
+          component.stories.some((story) => story.name.toLowerCase().includes(lowered))
+      )
+  return groupNavItems(filteredPages, filteredComponents)
 }
 
 function buildDocHref(target: DocTarget | null, theme: ViewerTheme): string | null {
@@ -916,13 +975,15 @@ export function ViewerApp({
   pages = EMPTY_PAGES,
   decorators,
   defaultLayout,
-  packageName
+  packageName,
+  initialChanged
 }: {
   registry: ViewerRegistry
   pages?: ReadonlyArray<ViewerPage> | undefined
   decorators?: ReadonlyArray<ViewerDecorator> | undefined
   defaultLayout?: StoryLayout | undefined
   packageName?: string | undefined
+  initialChanged?: ChangedReviewPayload | undefined
 }): ReactElement | null {
   const [initial] = useState(() => parseRoute(window.location))
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(
@@ -933,6 +994,8 @@ export function ViewerApp({
   )
   const [theme, setTheme] = useState<ViewerTheme>(initial.theme)
   const [query, setQuery] = useState("")
+  const [changedReview, setChangedReview] = useState<ChangedReviewPayload | null>(initialChanged ?? null)
+  const [changedOnly, setChangedOnly] = useState(false)
   const [viewport, setViewport] = useState<ViewportPreset>("auto")
   const [shellWidth, setShellWidth] = useState(() => window.innerWidth)
   const [overflowRequiredWidth, setOverflowRequiredWidth] = useState(0)
@@ -959,6 +1022,35 @@ export function ViewerApp({
     window.addEventListener("resize", onResize)
     return () => window.removeEventListener("resize", onResize)
   }, [initial.mode])
+
+  useEffect(() => {
+    if (initial.mode !== "shell" || initialChanged !== undefined) {
+      return
+    }
+    let active = true
+    const loadChanged = () => {
+      if (typeof fetch !== "function") return
+      fetch("/_bench/changed.json", { cache: "no-store" })
+        .then((res) => (res.ok ? (res.json() as Promise<ChangedReviewPayload>) : null))
+        .then((payload) => {
+          if (active && payload && payload.available) {
+            setChangedReview(payload)
+          }
+        })
+        .catch(() => {})
+    }
+    loadChanged()
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") loadChanged()
+    }
+    window.addEventListener("focus", loadChanged)
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => {
+      active = false
+      window.removeEventListener("focus", loadChanged)
+      document.removeEventListener("visibilitychange", onVisibility)
+    }
+  }, [initial.mode, initialChanged])
 
   useEffect(() => {
     navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: "center" })
@@ -1010,8 +1102,14 @@ export function ViewerApp({
     onOverflow: handleOverflowMessage
   })
 
-  const navGroups = filterNavGroups(pages, registry.manifest.components, query)
+  const changedComponents = changedReview?.components ?? {}
+  const changedSlugSet = changedOnly && Object.keys(changedComponents).length > 0
+    ? new Set(Object.keys(changedComponents))
+    : undefined
+  const navGroups = filterNavGroups(pages, registry.manifest.components, query, changedSlugSet)
   const selectedKey = target ? targetKey(target) : null
+  const activeDiff = target?.kind === "component" ? changedComponents[target.slug] : undefined
+  const toggleChangedOnly = useCallback(() => setChangedOnly((prev) => !prev), [])
 
   useReportDocOverflow(initial.mode === "doc", selectedKey)
 
@@ -1126,6 +1224,7 @@ export function ViewerApp({
         openHref={buildDocHref(target, theme)}
         sidebarVisible={sidebarVisible}
         onToggleSidebar={toggleSidebar}
+        activeDiff={activeDiff}
       />
       <ViewerFrame
         frameRef={iframeRef}
@@ -1157,6 +1256,9 @@ export function ViewerApp({
               onSelect={select}
               searchInputRef={searchInputRef}
               navRef={navRef}
+              changedComponents={changedComponents}
+              changedOnly={changedOnly}
+              onToggleChangedOnly={toggleChangedOnly}
             />
           </ResizablePanel>
           <ResizableHandle aria-label="Resize sidebar" className="bench-resize-handle" />
@@ -1179,6 +1281,9 @@ export function ViewerApp({
             onSelect={select}
             searchInputRef={searchInputRef}
             navRef={navRef}
+            changedComponents={changedComponents}
+            changedOnly={changedOnly}
+            onToggleChangedOnly={toggleChangedOnly}
             overlay
           />
         </>

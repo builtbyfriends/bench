@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import type { ChangedReviewPayload } from "../changed.ts";
 import type { StoryLayout, StoryModuleValue, ViewerDecorator } from "../csf.ts";
 import type { ComponentManifest } from "../manifest.ts";
 import type { DocModuleLoader } from "./ComponentDocPage.tsx";
@@ -25,11 +26,12 @@ declare global {
         __BENCH_AGENT__?: typeof benchAgent;
     }
 }
-export declare function ViewerApp({ registry, pages, decorators, defaultLayout, packageName }: {
+export declare function ViewerApp({ registry, pages, decorators, defaultLayout, packageName, initialChanged }: {
     registry: ViewerRegistry;
     pages?: ReadonlyArray<ViewerPage> | undefined;
     decorators?: ReadonlyArray<ViewerDecorator> | undefined;
     defaultLayout?: StoryLayout | undefined;
     packageName?: string | undefined;
+    initialChanged?: ChangedReviewPayload | undefined;
 }): ReactElement | null;
 //# sourceMappingURL=ViewerApp.d.ts.map
