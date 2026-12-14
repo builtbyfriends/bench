@@ -808,6 +808,7 @@ body,
     display: grid;
     gap: 6px;
     justify-items: start;
+    inline-size: 100%;
   }
 
   .bench-control-name {
@@ -815,10 +816,43 @@ body,
     font-size: var(--bench-text-xs);
     font-weight: 500;
     line-height: 1.3;
+    white-space: nowrap;
   }
 
   .bench-control-leader {
     display: none;
+  }
+
+  .bench-control[data-layout="row"] {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--bench-space-3);
+  }
+
+  .bench-control[data-layout="row"] .bench-control-name {
+    flex: none;
+  }
+
+  .bench-control[data-layout="row"] .bench-control-leader {
+    display: block;
+    flex: 1 1 24px;
+    min-inline-size: 24px;
+    block-size: 1px;
+    border-block-end: 1px dashed var(--bench-border);
+  }
+
+  .bench-control[data-layout="row"] > :last-child {
+    flex: none;
+    max-inline-size: 100%;
+  }
+
+  .bench-control[data-layout="row"] [data-slot="input"] {
+    inline-size: 200px;
+  }
+
+  .bench-control[data-layout="stack"] [data-slot="input"] {
+    inline-size: 100%;
   }
 
   .bench-control [data-slot="segmented-control"] {
@@ -941,35 +975,6 @@ body,
 
     .bench-playground-controls {
       gap: var(--bench-space-3);
-    }
-
-    .bench-control {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--bench-space-3);
-      inline-size: 100%;
-    }
-
-    .bench-control-name {
-      flex: none;
-    }
-
-    .bench-control-leader {
-      display: block;
-      flex: 1 1 20px;
-      min-inline-size: 16px;
-      block-size: 1px;
-      border-block-end: 1px dashed var(--bench-border);
-    }
-
-    .bench-control > :last-child {
-      margin-inline-start: auto;
-      max-inline-size: 100%;
-    }
-
-    .bench-control [data-slot="input"] {
-      inline-size: min(220px, 100%);
     }
 
     .bench-verdict {

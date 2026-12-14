@@ -51,6 +51,7 @@ export function Playground({ target, props, decorators, controls: includeControl
     const [values, setValues] = useState(() => ({ ...target?.args }));
     const [state, setState] = useState("rest");
     const stage = useRef(null);
+    const controlsRef = useRef(null);
     const [hasControl, setHasControl] = useState(false);
     const includeSet = includeControls ? new Set(includeControls) : null;
     const excludeSet = exclude ? new Set(exclude) : null;
@@ -75,12 +76,55 @@ export function Playground({ target, props, decorators, controls: includeControl
             force(control, area, state);
         }
     }, [state, values, target]);
+    // Switch each control between `label ---- control` and stacked `label / control` based on actual room.
+    useLayoutEffect(() => {
+        const container = controlsRef.current;
+        if (!container) {
+            return;
+        }
+        const MIN_LEADER_AND_GAPS = 48;
+        const measure = () => {
+            const rows = container.querySelectorAll(".bench-control");
+            for (const row of rows) {
+                const rowWidth = row.clientWidth;
+                const nameEl = row.querySelector(".bench-control-name");
+                const controlEl = row.lastElementChild instanceof HTMLElement ? row.lastElementChild : null;
+                if (!nameEl || !controlEl || rowWidth <= 0) {
+                    continue;
+                }
+                const labelWidth = nameEl.getBoundingClientRect().width;
+                let controlWidth = controlEl.getBoundingClientRect().width;
+                if (controlEl.getAttribute("data-slot") === "segmented-control") {
+                    const items = controlEl.querySelectorAll('[data-slot="segmented-control-item"]');
+                    if (items.length > 0) {
+                        let sum = 12;
+                        for (const item of items) {
+                            sum += item.getBoundingClientRect().width;
+                        }
+                        controlWidth = Math.max(controlWidth, sum);
+                    }
+                }
+                else if (controlEl.getAttribute("data-slot") === "input") {
+                    controlWidth = 200;
+                }
+                row.dataset.layout =
+                    labelWidth + controlWidth + MIN_LEADER_AND_GAPS <= rowWidth ? "row" : "stack";
+            }
+        };
+        measure();
+        if (typeof ResizeObserver === "undefined") {
+            return;
+        }
+        const observer = new ResizeObserver(measure);
+        observer.observe(container);
+        return () => observer.disconnect();
+    }, [controls.length, hasControl, showState, target]);
     if (!target) {
         return null;
     }
     const drawn = decorate(decorators, () => createElement(target.component, values));
     const set = (name, value) => setValues((current) => ({ ...current, [name]: value }));
-    return (_jsxs("section", { className: "bench-playground", "aria-label": "Playground", children: [_jsx("div", { ref: stage, className: "bench-playground-stage", "data-bench-stage": "", inert: state !== "rest", children: drawn }, `${state}-${JSON.stringify(values)}`), _jsxs("div", { className: "bench-playground-controls", children: [controls.map((control) => {
+    return (_jsxs("section", { className: "bench-playground", "aria-label": "Playground", children: [_jsx("div", { ref: stage, className: "bench-playground-stage", "data-bench-stage": "", inert: state !== "rest", children: drawn }, `${state}-${JSON.stringify(values)}`), _jsxs("div", { ref: controlsRef, className: "bench-playground-controls", children: [controls.map((control) => {
                         if (control.kind === "choice") {
                             const options = [
                                 ...(control.optional ? [{ value: NONE, text: "Default" }] : []),

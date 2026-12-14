@@ -121,6 +121,7 @@ export function Playground({
   const [values, setValues] = useState<Record<string, unknown>>(() => ({ ...target?.args }))
   const [state, setState] = useState<ForcedState | "rest">("rest")
   const stage = useRef<HTMLDivElement>(null)
+  const controlsRef = useRef<HTMLDivElement>(null)
   const [hasControl, setHasControl] = useState(false)
   const includeSet = includeControls ? new Set(includeControls) : null
   const excludeSet = exclude ? new Set(exclude) : null
@@ -147,6 +148,49 @@ export function Playground({
     }
   }, [state, values, target])
 
+  // Switch each control between `label ---- control` and stacked `label / control` based on actual room.
+  useLayoutEffect(() => {
+    const container = controlsRef.current
+    if (!container) {
+      return
+    }
+    const MIN_LEADER_AND_GAPS = 48
+    const measure = () => {
+      const rows = container.querySelectorAll<HTMLElement>(".bench-control")
+      for (const row of rows) {
+        const rowWidth = row.clientWidth
+        const nameEl = row.querySelector<HTMLElement>(".bench-control-name")
+        const controlEl = row.lastElementChild instanceof HTMLElement ? row.lastElementChild : null
+        if (!nameEl || !controlEl || rowWidth <= 0) {
+          continue
+        }
+        const labelWidth = nameEl.getBoundingClientRect().width
+        let controlWidth = controlEl.getBoundingClientRect().width
+        if (controlEl.getAttribute("data-slot") === "segmented-control") {
+          const items = controlEl.querySelectorAll<HTMLElement>('[data-slot="segmented-control-item"]')
+          if (items.length > 0) {
+            let sum = 12
+            for (const item of items) {
+              sum += item.getBoundingClientRect().width
+            }
+            controlWidth = Math.max(controlWidth, sum)
+          }
+        } else if (controlEl.getAttribute("data-slot") === "input") {
+          controlWidth = 200
+        }
+        row.dataset.layout =
+          labelWidth + controlWidth + MIN_LEADER_AND_GAPS <= rowWidth ? "row" : "stack"
+      }
+    }
+    measure()
+    if (typeof ResizeObserver === "undefined") {
+      return
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [controls.length, hasControl, showState, target])
+
   if (!target) {
     return null
   }
@@ -165,7 +209,7 @@ export function Playground({
       >
         {drawn}
       </div>
-      <div className="bench-playground-controls">
+      <div ref={controlsRef} className="bench-playground-controls">
         {controls.map((control) => {
           if (control.kind === "choice") {
             const options = [
