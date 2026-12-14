@@ -74,6 +74,7 @@ function Choice({
   return (
     <div className="bench-control">
       <span className="bench-control-name">{name}</span>
+      <span className="bench-control-leader" aria-hidden="true" />
       <SegmentedControl
         aria-label={name}
         value={value}
@@ -197,6 +198,7 @@ export function Playground({
             return (
               <label key={control.name} className="bench-control">
                 <span className="bench-control-name">{controlLabel}</span>
+                <span className="bench-control-leader" aria-hidden="true" />
                 <Switch
                   aria-label={controlLabel}
                   checked={values[control.name] === true}
@@ -212,6 +214,7 @@ export function Playground({
             return (
               <label key={control.name} className="bench-control">
                 <span className="bench-control-name">{controlLabel}</span>
+                <span className="bench-control-leader" aria-hidden="true" />
                 <Input
                   type="number"
                   aria-label={controlLabel}
@@ -225,6 +228,7 @@ export function Playground({
           return (
             <label key={control.name} className="bench-control">
               <span className="bench-control-name">{controlLabel}</span>
+              <span className="bench-control-leader" aria-hidden="true" />
               <Input
                 aria-label={controlLabel}
                 value={typeof values[control.name] === "string" ? String(values[control.name]) : ""}

@@ -40,7 +40,7 @@ export function controlsFor(props, args) {
 }
 const label = (name) => name.replaceAll(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (first) => first.toUpperCase());
 function Choice({ name, value, options, onChange }) {
-    return (_jsxs("div", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: name }), _jsxs(SegmentedControl, { "aria-label": name, value: value, onValueChange: (next) => {
+    return (_jsxs("div", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: name }), _jsx("span", { className: "bench-control-leader", "aria-hidden": "true" }), _jsxs(SegmentedControl, { "aria-label": name, value: value, onValueChange: (next) => {
                     if (next) {
                         onChange(next);
                     }
@@ -94,14 +94,14 @@ export function Playground({ target, props, decorators, controls: includeControl
                         }
                         if (control.kind === "boolean") {
                             const controlLabel = label(control.name);
-                            return (_jsxs("label", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: controlLabel }), _jsx(Switch, { "aria-label": controlLabel, checked: values[control.name] === true, onCheckedChange: (checked) => set(control.name, checked), children: _jsx(SwitchThumb, {}) })] }, control.name));
+                            return (_jsxs("label", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: controlLabel }), _jsx("span", { className: "bench-control-leader", "aria-hidden": "true" }), _jsx(Switch, { "aria-label": controlLabel, checked: values[control.name] === true, onCheckedChange: (checked) => set(control.name, checked), children: _jsx(SwitchThumb, {}) })] }, control.name));
                         }
                         if (control.kind === "number") {
                             const controlLabel = label(control.name);
-                            return (_jsxs("label", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: controlLabel }), _jsx(Input, { type: "number", "aria-label": controlLabel, value: typeof values[control.name] === "number" ? String(values[control.name]) : "", onValueChange: (next) => set(control.name, next === "" ? undefined : Number(next)) })] }, control.name));
+                            return (_jsxs("label", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: controlLabel }), _jsx("span", { className: "bench-control-leader", "aria-hidden": "true" }), _jsx(Input, { type: "number", "aria-label": controlLabel, value: typeof values[control.name] === "number" ? String(values[control.name]) : "", onValueChange: (next) => set(control.name, next === "" ? undefined : Number(next)) })] }, control.name));
                         }
                         const controlLabel = label(control.name);
-                        return (_jsxs("label", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: controlLabel }), _jsx(Input, { "aria-label": controlLabel, value: typeof values[control.name] === "string" ? String(values[control.name]) : "", onValueChange: (next) => set(control.name, next) })] }, control.name));
+                        return (_jsxs("label", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: controlLabel }), _jsx("span", { className: "bench-control-leader", "aria-hidden": "true" }), _jsx(Input, { "aria-label": controlLabel, value: typeof values[control.name] === "string" ? String(values[control.name]) : "", onValueChange: (next) => set(control.name, next) })] }, control.name));
                     }), showState && (hasControl || state !== "rest") ? (_jsx(Choice, { name: "State", value: state, options: [
                             { value: "rest", text: "Rest" },
                             ...forcedStates.map(({ name, state: forced }) => ({ value: forced, text: name }))
