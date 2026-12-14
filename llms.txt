@@ -4,8 +4,8 @@
 
 ## Install
 
-- Package: `bun add -D github:builtbyfriends/bwf-bench`
-- Agent skill: `npx skills add builtbyfriends/bwf-bench`
+- Package: `bun add -D github:builtbyfriends/bench`
+- Agent skill: `npx skills add builtbyfriends/bench`
 
 ## Docs & Skills
 

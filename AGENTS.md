@@ -1,4 +1,4 @@
-# Working on Bench (`bwf-bench`)
+# Working on Bench (`builtbyfriends/bench`)
 
 Read [llms.txt](./llms.txt) for a compact map of commands, modules, and exports.
 

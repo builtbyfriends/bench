@@ -5,13 +5,13 @@ An **agent-first**, zero-config CSF 4 component workbench, CLI, Vite plugin, Web
 ## Install
 
 ```bash
-bun add -D github:builtbyfriends/bwf-bench
+bun add -D github:builtbyfriends/bench
 ```
 
 Install the bundled agent skill:
 
 ```bash
-npx skills add builtbyfriends/bwf-bench
+npx skills add builtbyfriends/bench
 ```
 
 ## Quick Start (Zero Config)
