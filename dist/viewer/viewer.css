@@ -596,7 +596,7 @@
       font-size: 0.875em;
     }
 
-    :scope pre.shiki {
+    :scope pre.bench-code {
       background: none !important;
     }
   }
@@ -748,17 +748,6 @@
   .bench-anatomy-specs code {
     margin-inline-start: var(--bench-space-1);
     color: var(--bench-fg-subtle);
-  }
-
-  :root .ph-speccer.speccer {
-    --ph-speccer-base-color: var(--bench-accent);
-    --ph-speccer-pin-color: var(--bench-accent);
-    --ph-speccer-color-text-light: var(--bench-accent-fg);
-    --ph-speccer-font-family: var(--bench-font-sans);
-    --ph-speccer-font-size: 0.6875rem;
-    --ph-speccer-pin-size: 20px;
-    --ph-speccer-line-width: 1.5px;
-    --ph-speccer-line-width-negative: -1.5px;
   }
 
   /* Restrained neutral-leaning code colors that follow light and dark. */

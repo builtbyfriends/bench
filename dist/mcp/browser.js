@@ -75,96 +75,6 @@ async function findClippedContent(page) {
         return clipped;
     });
 }
-// Speccer anatomy pins: each visible part marked data-speccer="pin <side>" inside a pin-area needs its numbered pin
-// on that side, centered on the part within 2px, inside the drawing's frame and clear of the other pins. Pins are matched to parts by their number, in the order Speccer gives them.
-async function checkSpeccerPins(page) {
-    const hasAreas = await page.locator('[data-speccer="pin-area"]').count();
-    if (hasAreas === 0) {
-        return [];
-    }
-    // Wait until every visible part has a pin and the pins have stopped moving.
-    const snapshot = () => page.evaluate(() => {
-        const parts = [...document.querySelectorAll('[data-speccer="pin-area"]')].flatMap((area) => [...area.querySelectorAll('[data-speccer^="pin "]')].filter((part) => part.checkVisibility({ opacityProperty: true, checkVisibilityCSS: true })));
-        const placed = [...document.querySelectorAll(".ph-speccer.pin")].every((pin) => pin.style.left !== "");
-        const pins = [...document.querySelectorAll(".ph-speccer.pin")].map((pin) => {
-            const box = pin.getBoundingClientRect();
-            return `${Math.round(box.left)},${Math.round(box.top)}`;
-        });
-        return { ready: placed && parts.length > 0 && pins.length >= parts.length, where: pins.join(" ") };
-    });
-    const deadline = Date.now() + 8_000;
-    let last = "";
-    while (Date.now() < deadline) {
-        const now = await snapshot();
-        if (now.ready && now.where === last) {
-            break;
-        }
-        last = now.ready ? now.where : "";
-        await page.waitForTimeout(250);
-    }
-    return page.evaluate(() => {
-        const issues = [];
-        const pins = [...document.querySelectorAll(".ph-speccer.pin")];
-        const placed = [];
-        for (const area of document.querySelectorAll('[data-speccer="pin-area"]')) {
-            const literals = [...(area.dataset.speccerLiterals ?? "ABCDEFGHIJKLMNOPQRSTUVWXYZ")];
-            const parts = [...area.querySelectorAll('[data-speccer^="pin "]')].filter((part) => part.checkVisibility({ opacityProperty: true, checkVisibilityCSS: true }));
-            parts.forEach((part, index) => {
-                const label = literals[index % literals.length] ?? "";
-                const side = (part.dataset.speccer ?? "").split(/\s+/)[1] ?? "top";
-                const name = `${part.localName} (pin ${label}, ${side})`;
-                const box = part.getBoundingClientRect();
-                const candidates = pins.filter((pin) => pin.textContent?.trim() === label && pin.classList.contains(side));
-                if (candidates.length === 0) {
-                    issues.push(`${name}: no pin drawn`);
-                    return;
-                }
-                const offsets = candidates.map((pin) => {
-                    const mark = pin.getBoundingClientRect();
-                    const vertical = side === "top" || side === "bottom";
-                    const offset = vertical
-                        ? Math.abs(mark.left + mark.width / 2 - (box.left + box.width / 2))
-                        : Math.abs(mark.top + mark.height / 2 - (box.top + box.height / 2));
-                    const outside = (side === "top" && mark.bottom > box.top) ||
-                        (side === "bottom" && mark.top < box.bottom) ||
-                        (side === "left" && mark.right > box.left) ||
-                        (side === "right" && mark.left < box.right);
-                    return outside ? Number.POSITIVE_INFINITY : offset;
-                });
-                const best = Math.min(...offsets);
-                const pin = candidates[offsets.indexOf(best)];
-                const stage = area.parentElement?.getBoundingClientRect();
-                if (pin && stage) {
-                    const mark = pin.getBoundingClientRect();
-                    if (mark.left < stage.left ||
-                        mark.right > stage.right ||
-                        mark.top < stage.top ||
-                        mark.bottom > stage.bottom) {
-                        issues.push(`${name}: pin falls outside the drawing's frame`);
-                    }
-                    placed.push({ name, box: mark });
-                }
-                if (best > 2) {
-                    issues.push(Number.isFinite(best)
-                        ? `${name}: pin is ${Math.round(best)}px off the part's center`
-                        : `${name}: pin is not on the ${side} of the part`);
-                }
-            });
-        }
-        placed.forEach((one, index) => {
-            for (const other of placed.slice(index + 1)) {
-                const overlap = one.box.left < other.box.right &&
-                    other.box.left < one.box.right &&
-                    one.box.top < other.box.bottom &&
-                    other.box.top < one.box.bottom;
-                if (overlap) {
-                    issues.push(`${one.name} and ${other.name}: pins overlap`);
-                }
-            }
-        });
-        return issues;
-    });
-}
 export function blockingA11yViolations(result) {
     return (result.a11yViolations ?? []).filter((violation) => violation.impact === "critical" || violation.impact === "serious");
 }
@@ -340,7 +250,7 @@ export class ViewerBrowserPool {
                     overflowY: doc.scrollHeight > vh
                 };
             }, { vw: width, vh: height });
-            const pinIssues = await checkSpeccerPins(page);
+            const pinIssues = [];
             const clippedContent = await findClippedContent(page);
             const emptyRender = viewerState.status === "ready" ? await detectEmptyRender(page) : undefined;
             const snapshotConsoleErrors = [...consoleErrors];

@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { PNG } from "pngjs"
+import sharp from "sharp"
 import { afterEach, describe, expect, it } from "bun:test"
 import { findAffectedStories } from "../src/changed.ts"
 import { renderDiffViewerHtml } from "../src/diff-viewer-html.ts"
@@ -16,15 +16,12 @@ function makeTempDir(prefix: string): string {
   return dir
 }
 
-function makeSolidPng(width: number, height: number, rgb: readonly [number, number, number]): Buffer {
-  const png = new PNG({ width, height })
-  for (let i = 0; i < png.data.length; i += 4) {
-    png.data[i] = rgb[0]
-    png.data[i + 1] = rgb[1]
-    png.data[i + 2] = rgb[2]
-    png.data[i + 3] = 255
-  }
-  return PNG.sync.write(png)
+async function makeSolidPng(width: number, height: number, rgb: readonly [number, number, number]): Promise<Buffer> {
+  return sharp({
+    create: { width, height, channels: 4, background: { r: rgb[0], g: rgb[1], b: rgb[2], alpha: 1 } }
+  })
+    .png()
+    .toBuffer()
 }
 
 afterEach(() => {
@@ -73,17 +70,17 @@ describe("changed import-graph detector", () => {
 })
 
 describe("pixel diff engine and HTML viewer", () => {
-  it("short-circuits identical PNGs, diffs changed pixels + mismatched sizes, and builds report.html", () => {
-    const a = makeSolidPng(20, 20, [255, 255, 255])
-    const b = makeSolidPng(20, 20, [255, 255, 255])
-    const c = makeSolidPng(24, 20, [0, 0, 0])
+  it("short-circuits identical PNGs, diffs changed pixels + mismatched sizes, and builds report.html", async () => {
+    const a = await makeSolidPng(20, 20, [255, 255, 255])
+    const b = await makeSolidPng(20, 20, [255, 255, 255])
+    const c = await makeSolidPng(24, 20, [0, 0, 0])
 
-    const same = diffPngBuffers(a, b)
+    const same = await diffPngBuffers(a, b)
     expect(same.identical).toBe(true)
     expect(same.diffPixels).toBe(0)
     expect(same.diffPng).toBeUndefined()
 
-    const changed = diffPngBuffers(a, c)
+    const changed = await diffPngBuffers(a, c)
     expect(changed.identical).toBe(false)
     expect(changed.width).toBe(24)
     expect(changed.diffPixels).toBe(24 * 20)
@@ -101,7 +98,7 @@ describe("pixel diff engine and HTML viewer", () => {
     writeFileSync(join(beforeDir, "components-badge--default.light.png"), a)
     writeFileSync(join(afterDir, "components-badge--default.light.png"), b)
 
-    const report = compareShotDirectories(beforeDir, afterDir, outDir)
+    const report = await compareShotDirectories(beforeDir, afterDir, outDir)
     expect(report.changedCount).toBe(1)
     expect(report.unchangedCount).toBe(1)
     expect(report.entries[0]?.storyId).toBe("components-button--default")
@@ -125,7 +122,7 @@ describe("pixel diff engine and HTML viewer", () => {
   })
 
   it("encodes crisp PNG, WebP, and JPEG screenshots at configurable quality", async () => {
-    const sample = makeSolidPng(64, 64, [37, 99, 235])
+    const sample = await makeSolidPng(64, 64, [37, 99, 235])
     const pngLossless = await encodeScreenshotBuffer(sample, "png", 100)
     const webpHigh = await encodeScreenshotBuffer(sample, "webp", 95)
     const jpegMed = await encodeScreenshotBuffer(sample, "jpeg", 80)

@@ -22,6 +22,7 @@ import type {
 } from "../manifest.ts"
 import { blockingA11yViolations, ViewerBrowserPool } from "./browser.ts"
 import type { AxeViolationSummary, RenderStoryResult, StoryLayoutMetrics } from "./browser.ts"
+import { runBenchCodeModeScript } from "./code-mode.ts"
 
 export type ComponentViewerMcpOptions = {
   rootDir: string
@@ -590,6 +591,30 @@ export function createComponentViewerMcpServer(options: ComponentViewerMcpOption
 
   registerCatalogTools(server, rootDir, scan)
   registerBrowserTools(server, pool, getViewerUrl)
+
+  server.registerTool(
+    "run_script",
+    {
+      title: "Run confined Code Mode script against Bench tools",
+      description:
+        "Execute a confined JavaScript program (Psychoscript VM, zero filesystem/network/process access) that chains Bench host functions in one turn and returns only the filtered result. Available on global `bench`: listComponents(filter?), getComponent(query, includeSource?), searchComponents(query, limit?), checkDocs(opts?), checkDesignSystem(opts?), getCompositionGraph(), findSimilarComponents(opts?), getCompositionPalette(query?), inspectStory(storyId, opts?), verifyStory(storyId, opts?). Use `return ...` to return JSON.",
+      inputSchema: {
+        code: z.string(),
+        timeoutMs: z.number().int().min(100).max(120000).optional()
+      }
+    },
+    async ({ code, timeoutMs }): Promise<CallToolResult> => {
+      const result = await runBenchCodeModeScript(
+        { rootDir, scan, pool, getViewerUrl },
+        code,
+        timeoutMs ?? 30_000
+      )
+      return {
+        isError: !result.ok,
+        content: [{ type: "text", text: JSON.stringify(result, null, 2) }]
+      }
+    }
+  )
 
   return {
     server,

@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
 import pixelmatch from "pixelmatch"
-import { PNG } from "pngjs"
 
 export type PixelDiffOptions = {
   threshold?: number
@@ -50,16 +49,19 @@ export type PixelDiffReport = {
   entries: ReadonlyArray<VisualDiffEntry>
 }
 
-function padImageData(png: PNG, targetWidth: number, targetHeight: number): Uint8Array {
-  if (png.width === targetWidth && png.height === targetHeight) {
-    return new Uint8Array(png.data.buffer, png.data.byteOffset, png.data.byteLength)
+function padRawRgba(
+  data: Buffer,
+  srcWidth: number,
+  srcHeight: number,
+  targetWidth: number,
+  targetHeight: number
+): Uint8Array {
+  if (srcWidth === targetWidth && srcHeight === targetHeight) {
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
   }
   const padded = new Uint8Array(targetWidth * targetHeight * 4)
-  for (let y = 0; y < png.height; y += 1) {
-    const srcStart = y * png.width * 4
-    const srcEnd = srcStart + png.width * 4
-    const dstStart = y * targetWidth * 4
-    padded.set(png.data.subarray(srcStart, srcEnd), dstStart)
+  for (let y = 0; y < srcHeight; y += 1) {
+    padded.set(data.subarray(y * srcWidth * 4, (y + 1) * srcWidth * 4), y * targetWidth * 4)
   }
   return padded
 }
@@ -72,13 +74,19 @@ function readPngDimensions(png: Buffer): { width: number; height: number } | nul
   return null
 }
 
-export function diffPngBuffers(
+/** Native SIMD (sharp) buffer diff with byte-identical short-circuit. */
+export async function diffPngBuffers(
   beforePng: Buffer,
   afterPng: Buffer,
   options: PixelDiffOptions = {}
-): PngDiffResult {
+): Promise<PngDiffResult> {
   if (Buffer.compare(beforePng, afterPng) === 0) {
-    const dims = readPngDimensions(beforePng) ?? PNG.sync.read(beforePng)
+    let dims = readPngDimensions(beforePng)
+    if (!dims) {
+      const { default: sharp } = await import("sharp")
+      const meta = await sharp(beforePng).metadata()
+      dims = { width: meta.width ?? 0, height: meta.height ?? 0 }
+    }
     const totalPixels = dims.width * dims.height
     return {
       identical: true,
@@ -94,17 +102,21 @@ export function diffPngBuffers(
     }
   }
 
-  const before = PNG.sync.read(beforePng)
-  const after = PNG.sync.read(afterPng)
-  const width = Math.max(before.width, after.width)
-  const height = Math.max(before.height, after.height)
+  const { default: sharp } = await import("sharp")
+  const [beforeRaw, afterRaw] = await Promise.all([
+    sharp(beforePng).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
+    sharp(afterPng).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  ])
+
+  const width = Math.max(beforeRaw.info.width, afterRaw.info.width)
+  const height = Math.max(beforeRaw.info.height, afterRaw.info.height)
   const totalPixels = width * height
 
-  const beforeData = padImageData(before, width, height)
-  const afterData = padImageData(after, width, height)
-  const diff = new PNG({ width, height })
+  const beforeData = padRawRgba(beforeRaw.data, beforeRaw.info.width, beforeRaw.info.height, width, height)
+  const afterData = padRawRgba(afterRaw.data, afterRaw.info.width, afterRaw.info.height, width, height)
+  const diffData = new Uint8Array(width * height * 4)
 
-  const diffPixels = pixelmatch(beforeData, afterData, diff.data, width, height, {
+  const diffPixels = pixelmatch(beforeData, afterData, diffData, width, height, {
     threshold: options.threshold ?? 0.1,
     includeAA: options.includeAA ?? false,
     alpha: 0.15,
@@ -113,21 +125,21 @@ export function diffPngBuffers(
   })
 
   const diffRatio = totalPixels > 0 ? Number((diffPixels / totalPixels).toFixed(6)) : 0
-
   const result: PngDiffResult = {
     identical: diffPixels === 0,
     width,
     height,
-    beforeWidth: before.width,
-    beforeHeight: before.height,
-    afterWidth: after.width,
-    afterHeight: after.height,
+    beforeWidth: beforeRaw.info.width,
+    beforeHeight: beforeRaw.info.height,
+    afterWidth: afterRaw.info.width,
+    afterHeight: afterRaw.info.height,
     diffPixels,
     totalPixels,
     diffRatio
   }
+
   if (diffPixels > 0) {
-    result.diffPng = PNG.sync.write(diff)
+    result.diffPng = await sharp(diffData, { raw: { width, height, channels: 4 } }).png().toBuffer()
   }
   return result
 }
@@ -163,97 +175,6 @@ function listPngFiles(dir: string): Map<string, string> {
   return files
 }
 
-export function compareShotDirectories(
-  beforeDir: string,
-  afterDir: string,
-  outDir: string,
-  options: PixelDiffOptions = {}
-): PixelDiffReport {
-  const started = performance.now()
-  const beforeFiles = listPngFiles(beforeDir)
-  const afterFiles = listPngFiles(afterDir)
-  const allNames = [...new Set([...beforeFiles.keys(), ...afterFiles.keys()])].toSorted()
-
-  const resolvedOut = resolve(outDir)
-  mkdirSync(resolvedOut, { recursive: true })
-
-  const entries: Array<VisualDiffEntry> = []
-
-  for (const fileName of allNames) {
-    const { key, storyId, theme } = parseShotKey(fileName)
-    const beforePath = beforeFiles.get(fileName)
-    const afterPath = afterFiles.get(fileName)
-
-    if (!beforePath && afterPath) {
-      entries.push({
-        key,
-        storyId,
-        theme,
-        status: "added",
-        diffPixels: 0,
-        totalPixels: 0,
-        diffRatio: 1,
-        afterPath
-      })
-      continue
-    }
-
-    if (beforePath && !afterPath) {
-      entries.push({
-        key,
-        storyId,
-        theme,
-        status: "removed",
-        diffPixels: 0,
-        totalPixels: 0,
-        diffRatio: 1,
-        beforePath
-      })
-      continue
-    }
-
-    if (!beforePath || !afterPath) {
-      continue
-    }
-
-    const result = diffPngBuffers(readFileSync(beforePath), readFileSync(afterPath), options)
-    const entry: VisualDiffEntry = {
-      key,
-      storyId,
-      theme,
-      status: result.identical ? "unchanged" : "changed",
-      diffPixels: result.diffPixels,
-      totalPixels: result.totalPixels,
-      diffRatio: result.diffRatio,
-      width: result.width,
-      height: result.height,
-      beforePath,
-      afterPath
-    }
-
-    if (result.diffPng) {
-      const diffPath = join(resolvedOut, `${key}.diff.png`)
-      writeFileSync(diffPath, result.diffPng)
-      entry.diffPath = diffPath
-    }
-
-    entries.push(entry)
-  }
-
-  entries.sort((a, b) => b.diffRatio - a.diffRatio || a.key.localeCompare(b.key))
-
-  return {
-    generatedAt: new Date().toISOString(),
-    durationMs: Math.round(performance.now() - started),
-    totalChecked: entries.length,
-    changedCount: entries.filter((item) => item.status === "changed").length,
-    addedCount: entries.filter((item) => item.status === "added").length,
-    removedCount: entries.filter((item) => item.status === "removed").length,
-    unchangedCount: entries.filter((item) => item.status === "unchanged").length,
-    entries
-  }
-}
-
 /** Native SIMD (sharp) + parallel directory diff for `bench pixel-diff`. */
 export async function compareShotDirectoriesAsync(
   beforeDir: string,
@@ -268,7 +189,6 @@ export async function compareShotDirectoriesAsync(
 
   const resolvedOut = resolve(outDir)
   mkdirSync(resolvedOut, { recursive: true })
-  const { default: sharp } = await import("sharp")
 
   const entries = (
     await Promise.all(
@@ -287,69 +207,23 @@ export async function compareShotDirectoriesAsync(
           return null
         }
 
-        const beforeBuf = readFileSync(beforePath)
-        const afterBuf = readFileSync(afterPath)
-        if (Buffer.compare(beforeBuf, afterBuf) === 0) {
-          const dims = readPngDimensions(beforeBuf) ?? PNG.sync.read(beforeBuf)
-          return {
-            key,
-            storyId,
-            theme,
-            status: "unchanged",
-            diffPixels: 0,
-            totalPixels: dims.width * dims.height,
-            diffRatio: 0,
-            width: dims.width,
-            height: dims.height,
-            beforePath,
-            afterPath
-          }
-        }
-
-        const [beforeRaw, afterRaw] = await Promise.all([
-          sharp(beforeBuf).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
-          sharp(afterBuf).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
-        ])
-        const width = Math.max(beforeRaw.info.width, afterRaw.info.width)
-        const height = Math.max(beforeRaw.info.height, afterRaw.info.height)
-        const padRaw = (data: Buffer, w: number, h: number): Uint8Array => {
-          if (w === width && h === height) {
-            return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-          }
-          const padded = new Uint8Array(width * height * 4)
-          for (let y = 0; y < h; y += 1) {
-            padded.set(data.subarray(y * w * 4, (y + 1) * w * 4), y * width * 4)
-          }
-          return padded
-        }
-        const diffData = new Uint8Array(width * height * 4)
-        const diffPixels = pixelmatch(
-          padRaw(beforeRaw.data, beforeRaw.info.width, beforeRaw.info.height),
-          padRaw(afterRaw.data, afterRaw.info.width, afterRaw.info.height),
-          diffData,
-          width,
-          height,
-          { threshold: options.threshold ?? 0.1, includeAA: options.includeAA ?? false }
-        )
-        const totalPixels = width * height
-        const diffRatio = totalPixels > 0 ? diffPixels / totalPixels : 0
+        const result = await diffPngBuffers(readFileSync(beforePath), readFileSync(afterPath), options)
         const entry: VisualDiffEntry = {
           key,
           storyId,
           theme,
-          status: diffPixels === 0 ? "unchanged" : "changed",
-          diffPixels,
-          totalPixels,
-          diffRatio,
-          width,
-          height,
+          status: result.identical ? "unchanged" : "changed",
+          diffPixels: result.diffPixels,
+          totalPixels: result.totalPixels,
+          diffRatio: result.diffRatio,
+          width: result.width,
+          height: result.height,
           beforePath,
           afterPath
         }
-        if (diffPixels > 0) {
+        if (result.diffPng) {
           const diffPath = join(resolvedOut, `${key}.diff.png`)
-          const encoded = await sharp(diffData, { raw: { width, height, channels: 4 } }).png().toBuffer()
-          writeFileSync(diffPath, encoded)
+          writeFileSync(diffPath, result.diffPng)
           entry.diffPath = diffPath
         }
         return entry
@@ -370,3 +244,5 @@ export async function compareShotDirectoriesAsync(
     entries
   }
 }
+
+export const compareShotDirectories = compareShotDirectoriesAsync

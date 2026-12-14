@@ -40,8 +40,9 @@ export type PixelDiffReport = {
     unchangedCount: number;
     entries: ReadonlyArray<VisualDiffEntry>;
 };
-export declare function diffPngBuffers(beforePng: Buffer, afterPng: Buffer, options?: PixelDiffOptions): PngDiffResult;
-export declare function compareShotDirectories(beforeDir: string, afterDir: string, outDir: string, options?: PixelDiffOptions): PixelDiffReport;
+/** Native SIMD (sharp) buffer diff with byte-identical short-circuit. */
+export declare function diffPngBuffers(beforePng: Buffer, afterPng: Buffer, options?: PixelDiffOptions): Promise<PngDiffResult>;
 /** Native SIMD (sharp) + parallel directory diff for `bench pixel-diff`. */
 export declare function compareShotDirectoriesAsync(beforeDir: string, afterDir: string, outDir: string, options?: PixelDiffOptions): Promise<PixelDiffReport>;
+export declare const compareShotDirectories: typeof compareShotDirectoriesAsync;
 //# sourceMappingURL=pixel-diff.d.ts.map

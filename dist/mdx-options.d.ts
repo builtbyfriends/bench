@@ -29,7 +29,7 @@ declare function remarkExamples(): (tree: MdastNode, file: {
 export declare const mdxOptions: {
     remarkPlugins: (import("unified").Plugin<[remarkMdxFrontmatter.Options?], import("mdast").Root> | typeof remarkFrontmatter | typeof remarkExamples)[];
 };
-/** What the viewer compiles a doc page with: the checks' options plus code highlighting. */
+/** What the viewer compiles a doc page with: the checks' options plus zero-dep code highlighting. */
 export declare const pageMdxOptions: CompileOptions;
 export {};
 //# sourceMappingURL=mdx-options.d.ts.map

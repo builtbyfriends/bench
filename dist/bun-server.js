@@ -28,7 +28,7 @@ const VIEWER_INDEX_PATH = (existsSync(resolve(import.meta.dirname, "viewer/index
     ? resolve(import.meta.dirname, "viewer/index.js")
     : resolve(import.meta.dirname, "viewer/index.ts")).replaceAll("\\", "/");
 const MDX_CACHE_DIR = join(tmpdir(), "bench-mdx-cache");
-const MDX_CACHE_VERSION = "v2";
+const MDX_CACHE_VERSION = "v3";
 function resolvePkg(specifier, rootDir) {
     try {
         return createRequire(join(rootDir, "package.json")).resolve(specifier).replaceAll("\\", "/");

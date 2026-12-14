@@ -89,6 +89,7 @@ describe("component-viewer MCP server", () => {
         "inspect_story",
         "list_components",
         "render_story",
+        "run_script",
         "search_components",
         "verify_story"
       ])
@@ -112,6 +113,40 @@ describe("component-viewer MCP server", () => {
         { name: "active", type: "boolean", required: false }
       ])
       expect(detailPayload.storySource).toContain("export const Default = meta.story")
+
+      // Code Mode (Psychoscript): chain multiple Bench host functions in a single confined call
+      const scriptRes = await client.callTool({
+        name: "run_script",
+        arguments: {
+          code: `
+            const list = bench.listComponents();
+            const detail = bench.getComponent(list.components[0].name, false);
+            const graph = bench.getCompositionGraph();
+            const confined =
+              typeof process === "undefined" &&
+              typeof fetch === "undefined" &&
+              typeof Bun === "undefined";
+            return {
+              confined,
+              count: list.totalComponents,
+              requiredProps: detail.props.filter((p) => p.required).map((p) => p.name),
+              graphNodes: graph.nodes.length
+            };
+          `
+        }
+      })
+      const scriptContent = textContentSchema.parse(scriptRes.content)
+      const scriptPayload = JSON.parse(scriptContent[0]?.text ?? "{}") as {
+        ok: boolean
+        value: { confined: boolean; count: number; requiredProps: Array<string>; graphNodes: number }
+      }
+      expect(scriptPayload.ok).toBe(true)
+      expect(scriptPayload.value).toEqual({
+        confined: true,
+        count: 1,
+        requiredProps: ["text"],
+        graphNodes: 1
+      })
     } finally {
       await client.close()
       await close()

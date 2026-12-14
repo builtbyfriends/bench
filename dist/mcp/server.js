@@ -12,6 +12,7 @@ import { buildCompositionPalette, findSimilarComponents, formatPalettePlain, for
 import { startEphemeralViewerServer } from "../ephemeral-server.js";
 import { buildManifest, resolveStoryDiskPath } from "../manifest.js";
 import { blockingA11yViolations, ViewerBrowserPool } from "./browser.js";
+import { runBenchCodeModeScript } from "./code-mode.js";
 function summarizeRender(result) {
     const summary = {
         storyId: result.storyId,
@@ -419,6 +420,20 @@ export function createComponentViewerMcpServer(options) {
     });
     registerCatalogTools(server, rootDir, scan);
     registerBrowserTools(server, pool, getViewerUrl);
+    server.registerTool("run_script", {
+        title: "Run confined Code Mode script against Bench tools",
+        description: "Execute a confined JavaScript program (Psychoscript VM, zero filesystem/network/process access) that chains Bench host functions in one turn and returns only the filtered result. Available on global `bench`: listComponents(filter?), getComponent(query, includeSource?), searchComponents(query, limit?), checkDocs(opts?), checkDesignSystem(opts?), getCompositionGraph(), findSimilarComponents(opts?), getCompositionPalette(query?), inspectStory(storyId, opts?), verifyStory(storyId, opts?). Use `return ...` to return JSON.",
+        inputSchema: {
+            code: z.string(),
+            timeoutMs: z.number().int().min(100).max(120000).optional()
+        }
+    }, async ({ code, timeoutMs }) => {
+        const result = await runBenchCodeModeScript({ rootDir, scan, pool, getViewerUrl }, code, timeoutMs ?? 30_000);
+        return {
+            isError: !result.ok,
+            content: [{ type: "text", text: JSON.stringify(result, null, 2) }]
+        };
+    });
     return {
         server,
         close: async () => {

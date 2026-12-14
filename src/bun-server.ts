@@ -83,7 +83,7 @@ const VIEWER_INDEX_PATH = (
 ).replaceAll("\\", "/")
 
 const MDX_CACHE_DIR = join(tmpdir(), "bench-mdx-cache")
-const MDX_CACHE_VERSION = "v2"
+const MDX_CACHE_VERSION = "v3"
 
 function resolvePkg(specifier: string, rootDir: string): string {
   try {
