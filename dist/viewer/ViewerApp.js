@@ -505,11 +505,21 @@ export function ViewerApp({ registry, pages = EMPTY_PAGES, decorators, defaultLa
         navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: "center" });
     }, []);
     const handleStoryMessage = useCallback((storyId, nextTheme) => {
-        setSelectedStoryId(storyId);
+        setSelectedStoryId((current) => {
+            if (current === storyId) {
+                const cached = resolveFromCache(storyId, registry, decorators);
+                if (cached) {
+                    publishState(cached.kind === "ready"
+                        ? { status: "ready", storyId }
+                        : { status: "error", storyId, error: cached.message });
+                }
+            }
+            return storyId;
+        });
         if (nextTheme) {
             setTheme(nextTheme);
         }
-    }, []);
+    }, [registry, decorators]);
     const handleTargetMessage = useCallback((next, nextTheme) => {
         if (initial.mode === "shell") {
             selectRef.current(next);

@@ -718,7 +718,7 @@ async function handleBrowserCommand(command, rootDir, args) {
                     results: []
                 });
             }
-            const results = await mapConcurrent(stories, 4, async (story) => {
+            const results = await mapConcurrent(stories, 2, async (story) => {
                 const res = await runVerify(pool, viewerUrl, story.id, outDir, responsive);
                 return {
                     storyId: story.id,

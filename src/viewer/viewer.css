@@ -1,15 +1,33 @@
 /* Bench layout and documentation chrome. Built on Bench's own neutral theme tokens (--bench-*). */
 @import "./theme.css";
 
-html,
-body,
-#root {
+:where(html, body, #root) {
   height: 100%;
   margin: 0;
   background: var(--bench-bg);
 }
 
-@layer bench {
+/* Stories alone, at /story/<id>. */
+.bench-story {
+  box-sizing: border-box;
+  padding: var(--bench-space-6);
+}
+
+.bench-story-fullscreen {
+  min-height: 100vh;
+  width: 100%;
+  padding: 0;
+}
+
+.bench-story-centered {
+  min-height: 100vh;
+  width: 100%;
+  display: grid;
+  place-items: center;
+}
+
+/* Scoped to Bench chrome; stops before children of [data-bench-stage] so story internals never inherit Bench doc/MDX styles. */
+@scope ([data-bench-chrome]) to ([data-bench-stage] > *) {
   /* Shell layout */
   .bench-shell {
     position: relative;
@@ -306,25 +324,6 @@ body,
     font-size: var(--bench-text-xs);
     line-height: var(--bench-leading-normal);
     white-space: pre-wrap;
-  }
-
-  /* Stories alone, at /story/<id>. */
-  .bench-story {
-    box-sizing: border-box;
-    padding: var(--bench-space-6);
-  }
-
-  .bench-story-fullscreen {
-    min-height: 100vh;
-    width: 100%;
-    padding: 0;
-  }
-
-  .bench-story-centered {
-    min-height: 100vh;
-    width: 100%;
-    display: grid;
-    place-items: center;
   }
 
   /* Doc pages, at /component/<slug> and /page/<slug>. They start below the translucent top bar. */

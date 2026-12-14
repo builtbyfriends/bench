@@ -965,11 +965,23 @@ export function ViewerApp({
   }, [])
 
   const handleStoryMessage = useCallback((storyId: string, nextTheme?: ViewerTheme) => {
-    setSelectedStoryId(storyId)
+    setSelectedStoryId((current) => {
+      if (current === storyId) {
+        const cached = resolveFromCache(storyId, registry, decorators)
+        if (cached) {
+          publishState(
+            cached.kind === "ready"
+              ? { status: "ready", storyId }
+              : { status: "error", storyId, error: cached.message }
+          )
+        }
+      }
+      return storyId
+    })
     if (nextTheme) {
       setTheme(nextTheme)
     }
-  }, [])
+  }, [registry, decorators])
 
   const handleTargetMessage = useCallback(
     (next: DocTarget, nextTheme?: ViewerTheme) => {

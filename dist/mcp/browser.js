@@ -194,6 +194,7 @@ export async function encodeScreenshotBuffer(pngBuffer, format = "png", quality 
 export class ViewerBrowserPool {
     browserPromise = null;
     warmPages = new Map();
+    primedOrigins = new Map();
     async getBrowser() {
         if (!this.browserPromise) {
             // BENCH_CHROMIUM points at a Chromium build when Playwright's own download is missing.
@@ -221,39 +222,70 @@ export class ViewerBrowserPool {
         }
         return this.browserPromise;
     }
-    async acquireWarmPage(key, url, options) {
+    async acquireWarmPage(base, key, url, options) {
         const bucket = this.warmPages.get(key);
         const reused = bucket?.pop();
         if (reused && !reused.page.isClosed()) {
             reused.consoleErrors.length = 0;
             reused.pageErrors.length = 0;
-            await reused.page.emulateMedia({ colorScheme: options.theme, reducedMotion: "reduce" });
-            await reused.page.evaluate(({ storyId, theme }) => {
-                window.__BENCH_STATE__ = { status: "loading", storyId };
-                window.postMessage({ type: "bench:select-story", storyId, theme }, window.location.origin);
-            }, { storyId: options.storyId, theme: options.theme });
+            if (reused.currentStoryId !== options.storyId) {
+                reused.currentStoryId = options.storyId;
+                await reused.page.evaluate(({ storyId, theme }) => {
+                    window.__BENCH_STATE__ = { status: "loading", storyId };
+                    window.postMessage({ type: "bench:select-story", storyId, theme }, window.location.origin);
+                }, { storyId: options.storyId, theme: options.theme });
+            }
             return reused;
         }
-        const browser = await this.getBrowser();
-        const context = await browser.newContext({
-            viewport: { width: options.width, height: options.height },
-            deviceScaleFactor: options.scale,
-            colorScheme: options.theme,
-            reducedMotion: "reduce"
-        });
-        const consoleErrors = [];
-        const pageErrors = [];
-        const page = await context.newPage();
-        page.on("console", (message) => {
-            if (message.type() === "error") {
-                consoleErrors.push(message.text());
+        // Serialize the very first page load per origin so Vite finishes cold-start dep optimization
+        // before parallel workers open additional contexts.
+        const existingPrime = this.primedOrigins.get(base);
+        if (existingPrime) {
+            await existingPrime.catch(() => { });
+        }
+        const openPage = async () => {
+            const browser = await this.getBrowser();
+            const context = await browser.newContext({
+                viewport: { width: options.width, height: options.height },
+                deviceScaleFactor: options.scale,
+                colorScheme: options.theme,
+                reducedMotion: "reduce"
+            });
+            const consoleErrors = [];
+            const pageErrors = [];
+            const page = await context.newPage();
+            page.on("console", (message) => {
+                if (message.type() === "error") {
+                    consoleErrors.push(message.text());
+                }
+            });
+            page.on("pageerror", (error) => {
+                pageErrors.push(error.message);
+            });
+            await page.goto(url, { waitUntil: "networkidle" });
+            return {
+                context,
+                page,
+                consoleErrors,
+                pageErrors,
+                axeLoaded: false,
+                currentStoryId: options.storyId
+            };
+        };
+        if (!existingPrime) {
+            let resolvePrime;
+            const primePromise = new Promise((res) => {
+                resolvePrime = res;
+            });
+            this.primedOrigins.set(base, primePromise);
+            try {
+                return await openPage();
             }
-        });
-        page.on("pageerror", (error) => {
-            pageErrors.push(error.message);
-        });
-        await page.goto(url, { waitUntil: "networkidle" });
-        return { context, page, consoleErrors, pageErrors, axeLoaded: false };
+            finally {
+                resolvePrime();
+            }
+        }
+        return openPage();
     }
     releaseWarmPage(key, warm) {
         if (warm.page.isClosed()) {
@@ -273,8 +305,8 @@ export class ViewerBrowserPool {
         const crop = options.crop ?? "viewport";
         const base = options.viewerUrl.replace(/\/+$/, "");
         const url = `${base}/story/${encodeURIComponent(options.storyId)}?theme=${options.theme}`;
-        const poolKey = `${base}|${width}x${height}@${scale}`;
-        const warm = await this.acquireWarmPage(poolKey, url, {
+        const poolKey = `${base}|${width}x${height}@${scale}|${options.theme}`;
+        const warm = await this.acquireWarmPage(base, poolKey, url, {
             width,
             height,
             scale,
@@ -311,9 +343,11 @@ export class ViewerBrowserPool {
             const pinIssues = await checkSpeccerPins(page);
             const clippedContent = await findClippedContent(page);
             const emptyRender = viewerState.status === "ready" ? await detectEmptyRender(page) : undefined;
+            const snapshotConsoleErrors = [...consoleErrors];
+            const snapshotPageErrors = [...pageErrors];
             const ok = viewerState.status === "ready" &&
-                consoleErrors.length === 0 &&
-                pageErrors.length === 0 &&
+                snapshotConsoleErrors.length === 0 &&
+                snapshotPageErrors.length === 0 &&
                 pinIssues.length === 0 &&
                 clippedContent.length === 0 &&
                 !emptyRender;
@@ -322,8 +356,8 @@ export class ViewerBrowserPool {
                 theme: options.theme,
                 url,
                 ok,
-                consoleErrors,
-                pageErrors,
+                consoleErrors: snapshotConsoleErrors,
+                pageErrors: snapshotPageErrors,
                 metrics,
                 scale,
                 pinIssues,

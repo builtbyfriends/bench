@@ -313,11 +313,13 @@ type WarmPage = {
   consoleErrors: Array<string>
   pageErrors: Array<string>
   axeLoaded: boolean
+  currentStoryId: string
 }
 
 export class ViewerBrowserPool {
   private browserPromise: Promise<Browser> | null = null
   private readonly warmPages = new Map<string, Array<WarmPage>>()
+  private readonly primedOrigins = new Map<string, Promise<void>>()
 
   private async getBrowser(): Promise<Browser> {
     if (!this.browserPromise) {
@@ -348,6 +350,7 @@ export class ViewerBrowserPool {
   }
 
   private async acquireWarmPage(
+    base: string,
     key: string,
     url: string,
     options: { width: number; height: number; scale: number; theme: "light" | "dark"; storyId: string }
@@ -357,37 +360,70 @@ export class ViewerBrowserPool {
     if (reused && !reused.page.isClosed()) {
       reused.consoleErrors.length = 0
       reused.pageErrors.length = 0
-      await reused.page.emulateMedia({ colorScheme: options.theme, reducedMotion: "reduce" })
-      await reused.page.evaluate(
-        ({ storyId, theme }) => {
-          window.__BENCH_STATE__ = { status: "loading", storyId }
-          window.postMessage({ type: "bench:select-story", storyId, theme }, window.location.origin)
-        },
-        { storyId: options.storyId, theme: options.theme }
-      )
+      if (reused.currentStoryId !== options.storyId) {
+        reused.currentStoryId = options.storyId
+        await reused.page.evaluate(
+          ({ storyId, theme }) => {
+            window.__BENCH_STATE__ = { status: "loading", storyId }
+            window.postMessage({ type: "bench:select-story", storyId, theme }, window.location.origin)
+          },
+          { storyId: options.storyId, theme: options.theme }
+        )
+      }
       return reused
     }
 
-    const browser = await this.getBrowser()
-    const context = await browser.newContext({
-      viewport: { width: options.width, height: options.height },
-      deviceScaleFactor: options.scale,
-      colorScheme: options.theme,
-      reducedMotion: "reduce"
-    })
-    const consoleErrors: Array<string> = []
-    const pageErrors: Array<string> = []
-    const page = await context.newPage()
-    page.on("console", (message) => {
-      if (message.type() === "error") {
-        consoleErrors.push(message.text())
+    // Serialize the very first page load per origin so Vite finishes cold-start dep optimization
+    // before parallel workers open additional contexts.
+    const existingPrime = this.primedOrigins.get(base)
+    if (existingPrime) {
+      await existingPrime.catch(() => {})
+    }
+
+    const openPage = async (): Promise<WarmPage> => {
+      const browser = await this.getBrowser()
+      const context = await browser.newContext({
+        viewport: { width: options.width, height: options.height },
+        deviceScaleFactor: options.scale,
+        colorScheme: options.theme,
+        reducedMotion: "reduce"
+      })
+      const consoleErrors: Array<string> = []
+      const pageErrors: Array<string> = []
+      const page = await context.newPage()
+      page.on("console", (message) => {
+        if (message.type() === "error") {
+          consoleErrors.push(message.text())
+        }
+      })
+      page.on("pageerror", (error) => {
+        pageErrors.push(error.message)
+      })
+      await page.goto(url, { waitUntil: "networkidle" })
+      return {
+        context,
+        page,
+        consoleErrors,
+        pageErrors,
+        axeLoaded: false,
+        currentStoryId: options.storyId
       }
-    })
-    page.on("pageerror", (error) => {
-      pageErrors.push(error.message)
-    })
-    await page.goto(url, { waitUntil: "networkidle" })
-    return { context, page, consoleErrors, pageErrors, axeLoaded: false }
+    }
+
+    if (!existingPrime) {
+      let resolvePrime!: () => void
+      const primePromise = new Promise<void>((res) => {
+        resolvePrime = res
+      })
+      this.primedOrigins.set(base, primePromise)
+      try {
+        return await openPage()
+      } finally {
+        resolvePrime()
+      }
+    }
+
+    return openPage()
   }
 
   private releaseWarmPage(key: string, warm: WarmPage): void {
@@ -409,9 +445,9 @@ export class ViewerBrowserPool {
     const crop: ScreenshotCrop = options.crop ?? "viewport"
     const base = options.viewerUrl.replace(/\/+$/, "")
     const url = `${base}/story/${encodeURIComponent(options.storyId)}?theme=${options.theme}`
-    const poolKey = `${base}|${width}x${height}@${scale}`
+    const poolKey = `${base}|${width}x${height}@${scale}|${options.theme}`
 
-    const warm = await this.acquireWarmPage(poolKey, url, {
+    const warm = await this.acquireWarmPage(base, poolKey, url, {
       width,
       height,
       scale,
@@ -467,10 +503,12 @@ export class ViewerBrowserPool {
       const pinIssues = await checkSpeccerPins(page)
       const clippedContent = await findClippedContent(page)
       const emptyRender = viewerState.status === "ready" ? await detectEmptyRender(page) : undefined
+      const snapshotConsoleErrors = [...consoleErrors]
+      const snapshotPageErrors = [...pageErrors]
       const ok =
         viewerState.status === "ready" &&
-        consoleErrors.length === 0 &&
-        pageErrors.length === 0 &&
+        snapshotConsoleErrors.length === 0 &&
+        snapshotPageErrors.length === 0 &&
         pinIssues.length === 0 &&
         clippedContent.length === 0 &&
         !emptyRender
@@ -480,8 +518,8 @@ export class ViewerBrowserPool {
         theme: options.theme,
         url,
         ok,
-        consoleErrors,
-        pageErrors,
+        consoleErrors: snapshotConsoleErrors,
+        pageErrors: snapshotPageErrors,
         metrics,
         scale,
         pinIssues,

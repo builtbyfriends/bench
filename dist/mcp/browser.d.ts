@@ -78,6 +78,7 @@ declare global {
 export declare class ViewerBrowserPool {
     private browserPromise;
     private readonly warmPages;
+    private readonly primedOrigins;
     private getBrowser;
     private acquireWarmPage;
     private releaseWarmPage;
