@@ -1,13 +1,13 @@
+import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import mdx from "@mdx-js/rollup"
 import type { Plugin, PluginOption, ViteDevServer } from "vite"
 import { renderComponentDoc, renderLlmsIndex } from "./agent-docs.ts"
 import type { StoryLayout } from "./csf.ts"
 import { resolveDocForComponent } from "./doc-templates.ts"
-import { buildManifest } from "./manifest.ts"
+import { buildManifest, slugify } from "./manifest.ts"
 import type { ComponentManifest } from "./manifest.ts"
 import { pageMdxOptions } from "./mdx-options.ts"
-import { componentRouteSlug } from "./viewer/ComponentDocPage.tsx"
 
 export const VIRTUAL_REGISTRY_ID = "virtual:bench/registry"
 const RESOLVED_REGISTRY_ID = `\0${VIRTUAL_REGISTRY_ID}`
@@ -15,17 +15,21 @@ const RESOLVED_REGISTRY_ID = `\0${VIRTUAL_REGISTRY_ID}`
 export const VIRTUAL_ENTRY_ID = "virtual:bench/entry"
 const RESOLVED_ENTRY_ID = `\0${VIRTUAL_ENTRY_ID}`
 
-const VIEWER_INDEX_PATH = resolve(import.meta.dirname, "viewer/index.ts").replaceAll("\\", "/")
+const VIEWER_INDEX_PATH = (
+  existsSync(resolve(import.meta.dirname, "viewer/index.js"))
+    ? resolve(import.meta.dirname, "viewer/index.js")
+    : resolve(import.meta.dirname, "viewer/index.ts")
+).replaceAll("\\", "/")
 
 export type ComponentViewerPluginOptions = {
-  rootDir?: string
-  stories?: ReadonlyArray<string>
-  title?: string
-  packageName?: string
-  defaultLayout?: StoryLayout
-  tokensManifest?: string
-  setupFile?: string | null
-  virtualEntry?: boolean
+  rootDir?: string | undefined
+  stories?: ReadonlyArray<string> | undefined
+  title?: string | undefined
+  packageName?: string | undefined
+  defaultLayout?: StoryLayout | undefined
+  tokensManifest?: string | undefined
+  setupFile?: string | null | undefined
+  virtualEntry?: boolean | undefined
 }
 
 function generateRegistryModule(manifest: ComponentManifest, title: string): string {
@@ -61,9 +65,9 @@ function generateRegistryModule(manifest: ComponentManifest, title: string): str
 }
 
 function generateVirtualEntryModule(options: {
-  setupFile?: string | null
-  packageName?: string
-  defaultLayout?: StoryLayout
+  setupFile?: string | null | undefined
+  packageName?: string | undefined
+  defaultLayout?: StoryLayout | undefined
 }): string {
   const setupImport = options.setupFile
     ? `import * as benchSetup from ${JSON.stringify(options.setupFile.replaceAll("\\", "/"))};`
@@ -200,7 +204,7 @@ export function componentViewer(options: ComponentViewerPluginOptions = {}): Arr
         if (docMatch?.[1]) {
           const slug = decodeURIComponent(docMatch[1])
           const manifest = getManifest()
-          const component = manifest.components.find((item) => componentRouteSlug(item) === slug)
+          const component = manifest.components.find((item) => slugify(item.title) === slug)
           if (component) {
             res.setHeader("content-type", "text/markdown; charset=utf-8")
             res.setHeader("access-control-allow-origin", "*")
@@ -256,7 +260,7 @@ export function componentViewer(options: ComponentViewerPluginOptions = {}): Arr
         source: renderLlmsIndex(rootDir, manifest)
       })
       for (const component of manifest.components) {
-        const slug = componentRouteSlug(component)
+        const slug = slugify(component.title)
         this.emitFile({
           type: "asset",
           fileName: `component/${slug}.md`,

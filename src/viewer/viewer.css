@@ -356,13 +356,14 @@ body,
   .bench-row-stage {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
+    min-width: 0;
     min-height: 80px;
     padding: var(--bench-space-6);
     border: 1px solid var(--bench-border);
     border-radius: var(--bench-radius-lg);
     background: var(--bench-bg);
-    overflow: auto;
+    overflow-x: auto;
   }
 
   .bench-row-stage-fullscreen {
@@ -529,12 +530,17 @@ body,
     display: flex;
     flex-direction: column;
     gap: var(--bench-space-1);
+    max-width: 100%;
+    min-width: 0;
   }
 
   .bench-embed-stage {
     display: flex;
     align-items: center;
     min-block-size: 40px;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
   }
 
   :is(.bench-embed-name, .bench-embed-state-name) {
@@ -708,9 +714,11 @@ body,
   .bench-playground-stage {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
+    min-width: 0;
     min-block-size: 240px;
     padding: var(--bench-space-10);
+    overflow-x: auto;
   }
 
   .bench-playground-controls {

@@ -125,9 +125,9 @@ function DocHeader({
   lead,
   children
 }: {
-  eyebrow?: string
+  eyebrow?: string | undefined
   title: string
-  lead?: string
+  lead?: string | undefined
   children?: ReactNode
 }) {
   return (
@@ -462,10 +462,10 @@ export function ComponentDocPage({
 }: {
   component: ComponentEntry
   storyLoader: (() => Promise<Record<string, StoryModuleValue>>) | undefined
-  decorators?: ReadonlyArray<ViewerDecorator>
+  decorators?: ReadonlyArray<ViewerDecorator> | undefined
   theme: "system" | "light" | "dark"
-  packageName?: string
-  docLoader?: DocModuleLoader
+  packageName?: string | undefined
+  docLoader?: DocModuleLoader | undefined
 }): ReactElement {
   const slug = componentRouteSlug(component)
   const [docState, setDocState] = useState<

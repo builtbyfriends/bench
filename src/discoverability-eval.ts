@@ -26,15 +26,15 @@ export type DiscoverabilityScenario = {
   id: string
   category: DiscoverabilityCategory
   prompt: string
-  expectedImports?: ReadonlyArray<string>
-  anyOfImports?: ReadonlyArray<ReadonlyArray<string>>
-  forbiddenImports?: ReadonlyArray<string>
-  forbiddenHtml?: ReadonlyArray<string>
-  requiredProps?: ReadonlyArray<string>
-  forbiddenProps?: ReadonlyArray<string>
-  forbidHardcodedColors?: boolean
-  fixtureOutput?: string
-  baselineFixtureOutput?: string
+  expectedImports?: ReadonlyArray<string> | undefined
+  anyOfImports?: ReadonlyArray<ReadonlyArray<string>> | undefined
+  forbiddenImports?: ReadonlyArray<string> | undefined
+  forbiddenHtml?: ReadonlyArray<string> | undefined
+  requiredProps?: ReadonlyArray<string> | undefined
+  forbiddenProps?: ReadonlyArray<string> | undefined
+  forbidHardcodedColors?: boolean | undefined
+  fixtureOutput?: string | undefined
+  baselineFixtureOutput?: string | undefined
 }
 
 export type DiscoverabilityScore = {
@@ -77,13 +77,13 @@ export type DiscoverabilityRunSummary = {
 export type RunDiscoverabilityOptions = {
   rootDir: string
   scenarios: ReadonlyArray<DiscoverabilityScenario>
-  packageName?: string
-  model?: string
-  gatewayUrl?: string
-  apiKey?: string
-  offline?: boolean
-  ab?: boolean
-  maxToolTurns?: number
+  packageName?: string | undefined
+  model?: string | undefined
+  gatewayUrl?: string | undefined
+  apiKey?: string | undefined
+  offline?: boolean | undefined
+  ab?: boolean | undefined
+  maxToolTurns?: number | undefined
 }
 
 const scenarioSchema = z.object({
@@ -252,7 +252,7 @@ export function scoreDiscoverabilityOutput(
   scenario: DiscoverabilityScenario,
   output: string,
   knownSymbols: ReadonlySet<string>,
-  options: { packageName?: string; toolCalls: number; tokens: number }
+  options: { packageName?: string | undefined; toolCalls: number; tokens: number }
 ): DiscoverabilityScore {
   const importedSymbols = extractImportedSymbols(output, options.packageName)
   const importedSet = new Set(importedSymbols)
@@ -493,7 +493,7 @@ async function runLiveScenario(
     apiKey: string
     model: string
     gatewayUrl: string
-    packageName?: string
+    packageName?: string | undefined
     maxToolTurns: number
     enableTools: boolean
   }

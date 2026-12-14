@@ -63,8 +63,8 @@ function collectFiles(targetPath: string, out: Array<string>): void {
 export function auditDesignSystemUsage(options: {
   rootDir: string
   manifest: ComponentManifest
-  paths?: ReadonlyArray<string>
-  packageName?: string
+  paths?: ReadonlyArray<string> | undefined
+  packageName?: string | undefined
 }): AuditReport {
   const absRoot = resolve(options.rootDir)
   const scanRoots =

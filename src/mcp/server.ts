@@ -15,10 +15,10 @@ import type { AxeViolationSummary, RenderStoryResult, StoryLayoutMetrics } from 
 
 export type ComponentViewerMcpOptions = {
   rootDir: string
-  viewerUrl?: string
-  storyGlobs?: ReadonlyArray<string>
-  tokensManifest?: string
-  browserPool?: ViewerBrowserPool
+  viewerUrl?: string | undefined
+  storyGlobs?: ReadonlyArray<string> | undefined
+  tokensManifest?: string | undefined
+  browserPool?: ViewerBrowserPool | undefined
 }
 
 export type ComponentViewerMcpHandle = {
@@ -45,7 +45,7 @@ type ComponentListSummary = {
   name: string
   title: string
   storyFile: string
-  componentFile?: string
+  componentFile?: string | undefined
   propCount: number
   stories: ReadonlyArray<{
     id: string

@@ -364,7 +364,7 @@ type ListCommandData = {
     name: string
     title: string
     storyFile: string
-    componentFile?: string
+    componentFile?: string | undefined
     propCount: number
     stories: ReadonlyArray<{ id: string; name: string; exportName: string; line: number }>
   }>
@@ -1005,7 +1005,7 @@ function handleManifestCommand(
 
 type CommandContext = {
   rootDir: string
-  tokensManifest?: string
+  tokensManifest?: string | undefined
   argv: ReadonlyArray<string>
 }
 

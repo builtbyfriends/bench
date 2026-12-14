@@ -53,25 +53,25 @@ export type ProjectDocsCheckResult = {
 
 export type TemplateOptions = {
   name: string
-  title?: string
-  importSpecifier?: string
-  storyIds?: ReadonlyArray<string>
-  format?: DocFormat
-  parts?: ReadonlyArray<string>
+  title?: string | undefined
+  importSpecifier?: string | undefined
+  storyIds?: ReadonlyArray<string> | undefined
+  format?: DocFormat | undefined
+  parts?: ReadonlyArray<string> | undefined
 }
 
 export type ScaffoldOptions = {
   name: string
-  title?: string
-  dir?: string
-  format?: DocFormat
-  withStory?: boolean
-  force?: boolean
+  title?: string | undefined
+  dir?: string | undefined
+  format?: DocFormat | undefined
+  withStory?: boolean | undefined
+  force?: boolean | undefined
 }
 
 export type ScaffoldResult = {
   docFile: string
-  storyFile?: string
+  storyFile?: string | undefined
   format: DocFormat
   requiredSections: ReadonlyArray<string>
 }
@@ -624,8 +624,8 @@ export function resolveDocForComponent(
 }
 
 export type CheckProjectDocsOptions = {
-  docsDir?: string
-  allowMissing?: boolean
+  docsDir?: string | undefined
+  allowMissing?: boolean | undefined
 }
 
 export function checkProjectDocs(

@@ -9,7 +9,7 @@ import type { ResolvedStory } from "../csf.ts"
 
 const LITERALS = "123456789"
 
-type Spec = { label: string; value: string; token?: string }
+type Spec = { label: string; value: string; token?: string | undefined }
 type Part = { name: string; specs: ReadonlyArray<Spec> }
 
 // Token values by what they resolve to, read once from every custom property the page's stylesheets set.

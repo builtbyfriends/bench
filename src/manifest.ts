@@ -44,7 +44,7 @@ export type ComponentEntry = {
   name: string
   title: string
   storyFile: string
-  componentFile?: string
+  componentFile?: string | undefined
   props: ReadonlyArray<ComponentPropDoc>
   stories: ReadonlyArray<StoryEntry>
 }
@@ -60,13 +60,13 @@ export type ComponentManifest = {
   rootDir: string
   components: ReadonlyArray<ComponentEntry>
   stories: ReadonlyArray<StoryEntry>
-  tokens?: TokenSummary
+  tokens?: TokenSummary | undefined
 }
 
 export type ScanOptions = {
   rootDir: string
-  storyGlobs?: ReadonlyArray<string>
-  tokensManifest?: string
+  storyGlobs?: ReadonlyArray<string> | undefined
+  tokensManifest?: string | undefined
 }
 
 const tokenObjectSchema = z.object({}).passthrough()
@@ -535,7 +535,7 @@ type ParsedMeta = {
 
 type ParsedStoryDecl = {
   exportName: string
-  name?: string
+  name?: string | undefined
   line: number
   tags: Array<string>
 }

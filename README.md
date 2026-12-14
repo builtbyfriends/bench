@@ -64,7 +64,7 @@ export default defineConfig({
 - **Live `/llms.txt` & `/component/<slug>.md`**: Served directly from `bench dev` and emitted in `bench build` alongside `/manifest.json`.
 - **WebMCP Viewer**: Bench's own UI is built on `@ui-sdk/react` and registers `snapshot`, `act`, and `query` via `registerTools(benchAgent, ...)` so browser agents can drive Bench semantically.
 - **MCP Server**: Run `bunx bench mcp` (see `.mcp.json`) for IDE and remote agent hosts.
-- **Bundled Skill**: Ships [SKILL.md](./SKILL.md) (and `.agents/skills/bench/SKILL.md`) plus [llms.txt](./llms.txt) and [AGENTS.md](./AGENTS.md).
+- **Bundled Skill**: Ships [.agents/skills/bench/SKILL.md](./.agents/skills/bench/SKILL.md) plus [llms.txt](./llms.txt) and [AGENTS.md](./AGENTS.md).
 
 ## CLI Commands
 

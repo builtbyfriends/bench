@@ -194,8 +194,8 @@ function StoryCanvas({
 }: {
   storyId: string
   registry: ViewerRegistry
-  decorators?: ReadonlyArray<ViewerDecorator>
-  defaultLayout?: StoryLayout
+  decorators?: ReadonlyArray<ViewerDecorator> | undefined
+  defaultLayout?: StoryLayout | undefined
 }): ReactElement {
   const [loaded, setLoaded] = useState<LoadedStoryState>(
     () => resolveFromCache(storyId, registry, decorators) ?? { kind: "loading", storyId }
@@ -801,9 +801,9 @@ function DocView({
   target: DocTarget | null
   registry: ViewerRegistry
   pages: ReadonlyArray<ViewerPage>
-  decorators?: ReadonlyArray<ViewerDecorator>
+  decorators?: ReadonlyArray<ViewerDecorator> | undefined
   theme: ViewerTheme
-  packageName?: string
+  packageName?: string | undefined
 }): ReactElement | null {
   if (target?.kind === "page") {
     const page = pages.find((item) => item.slug === target.slug)
@@ -883,10 +883,10 @@ export function ViewerApp({
   packageName
 }: {
   registry: ViewerRegistry
-  pages?: ReadonlyArray<ViewerPage>
-  decorators?: ReadonlyArray<ViewerDecorator>
-  defaultLayout?: StoryLayout
-  packageName?: string
+  pages?: ReadonlyArray<ViewerPage> | undefined
+  decorators?: ReadonlyArray<ViewerDecorator> | undefined
+  defaultLayout?: StoryLayout | undefined
+  packageName?: string | undefined
 }): ReactElement | null {
   const [initial] = useState(() => parseRoute(window.location))
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(

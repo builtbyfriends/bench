@@ -10,7 +10,7 @@
 ## Docs & Skills
 
 - [README.md](./README.md): Quick start, config, and CLI reference
-- [SKILL.md](./SKILL.md): Agent workflow skill (discovery, verification loop, auditing)
+- [.agents/skills/bench/SKILL.md](./.agents/skills/bench/SKILL.md): Agent workflow skill (discovery, verification loop, auditing)
 - [AGENTS.md](./AGENTS.md): Repository rules and contributor commands
 
 ## Package Exports

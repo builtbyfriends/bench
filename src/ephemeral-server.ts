@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import react from "@vitejs/plugin-react"
 import { build as viteBuild, createServer } from "vite"
 import type { InlineConfig } from "vite"
 import { z } from "zod"
@@ -20,7 +21,7 @@ const BENCH_PKG_ROOT = resolve(import.meta.dirname, "..")
 
 async function buildInlineViteConfig(
   rootDir: string,
-  options: { port?: number; host?: string; silent?: boolean } = {}
+  options: { port?: number | undefined; host?: string | undefined; silent?: boolean | undefined } = {}
 ): Promise<InlineConfig> {
   const legacyConfig = resolve(rootDir, "bench/vite.config.ts")
   if (existsSync(legacyConfig)) {
@@ -37,11 +38,16 @@ async function buildInlineViteConfig(
 
   const benchConfig = await loadBenchConfig(rootDir)
   const existingViteConfig = resolve(rootDir, "vite.config.ts")
+  const hasUserViteConfig = existsSync(existingViteConfig)
   return {
-    configFile: existsSync(existingViteConfig) ? existingViteConfig : false,
+    configFile: hasUserViteConfig ? existingViteConfig : false,
     root: benchConfig.rootDir,
     logLevel: options.silent ? "silent" : "info",
+    optimizeDeps: {
+      include: ["react", "react-dom", "react-dom/client", "react/jsx-dev-runtime", "react/jsx-runtime"]
+    },
     plugins: [
+      ...(hasUserViteConfig ? [] : [react()]),
       componentViewer({
         rootDir: benchConfig.rootDir,
         title: benchConfig.title,
@@ -88,7 +94,7 @@ export async function startEphemeralViewerServer(rootDir: string): Promise<Ephem
 
 export async function startBenchDevServer(
   rootDir: string,
-  options: { port?: number; host?: string } = {}
+  options: { port?: number | undefined; host?: string | undefined } = {}
 ): Promise<EphemeralViewerHandle> {
   const inlineConfig = await buildInlineViteConfig(rootDir, {
     port: options.port,
@@ -139,7 +145,11 @@ export async function buildStaticBench(rootDir: string, outDir: string): Promise
       configFile: false,
       root: tempDir,
       logLevel: "silent",
+      optimizeDeps: {
+        include: ["react", "react-dom", "react-dom/client", "react/jsx-dev-runtime", "react/jsx-runtime"]
+      },
       plugins: [
+        react(),
         componentViewer({
           rootDir: benchConfig.rootDir,
           title: benchConfig.title,

@@ -1,0 +1,462 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { compileSync, createProcessor } from "@mdx-js/mdx";
+import { mdxOptions } from "./mdx-options.js";
+import { MDX_DOC_SECTIONS } from "./doc-sections.js";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
+import { extractComponentSurface } from "./agent-docs.js";
+import { buildManifest, slugify } from "./manifest.js";
+export const REQUIRED_DOC_SECTIONS = ["Purpose", "When Not to Use", "Do / Don't", "Accessibility"];
+export { MDX_DOC_SECTIONS } from "./doc-sections.js";
+const PLACEHOLDER_PATTERNS = [
+    { label: "TODO marker", pattern: /\bTODO\b/ },
+    { label: "TBD marker", pattern: /\bTBD\b/ },
+    { label: "FIXME marker", pattern: /\bFIXME\b/ },
+    { label: "Lorem ipsum", pattern: /\blorem ipsum\b/i },
+    { label: "Bracket placeholder", pattern: /\[(?:describe|fill in|insert|replace)[^\]]*\]/i }
+];
+const SLOP_PHRASES = [
+    "this component is used to",
+    "a versatile component",
+    "easily customize",
+    "seamless experience",
+    "enhances user experience",
+    "provides a clean and modern",
+    "intuitive interface",
+    "effortlessly"
+];
+export function renderComponentDocTemplate(options) {
+    const format = options.format ?? "mdx";
+    const title = options.title ?? `Components/${options.name}`;
+    const slug = slugify(options.name);
+    const importSpecifier = options.importSpecifier ?? `./${options.name}`;
+    const storyIds = options.storyIds && options.storyIds.length > 0 ? options.storyIds : [`${slugify(title)}--default`];
+    const importParts = options.parts && options.parts.length > 0 ? options.parts.join(", ") : options.name;
+    const lines = [];
+    if (format === "mdx") {
+        lines.push("---", `title: ${JSON.stringify(title)}`, `component: ${JSON.stringify(options.name)}`, `import: ${JSON.stringify(importSpecifier)}`, "---", "");
+    }
+    lines.push(`# ${options.name}`, "");
+    if (format === "mdx") {
+        lines.push(`import { ${importParts} } from "${importSpecifier}";`, "");
+    }
+    lines.push("## Purpose", "", `TODO: Write 1–2 direct sentences stating what ${options.name} does and the user problem it solves.`, "", "## When Not to Use", "", `TODO: Name the specific alternative component(s) to use instead of ${options.name} and why.`, "", "## Composition", "", `TODO: Say how ${options.name}'s parts go together and what changes them. Bench draws the parts and their sizes above this text, so don't list them.`, "", "## Do / Don't", "", `<Do caption="TODO: the right way to use ${options.name}.">`, `  <${options.name} />`, "</Do>", "", `<Dont caption="TODO: a real mistake people make with ${options.name}.">`, `  <${options.name} />`, "</Dont>", "", "## Accessibility", "", `TODO: Document required accessible name, keyboard keys, focus behavior, and ARIA state for ${options.name}.`, "");
+    if (format !== "mdx") {
+        lines.push("## Stories", "", ...storyIds.map((storyId) => `- \`${storyId}\` — \`bench verify ${storyId}\``), "");
+        lines.push(`<!-- Required sections: ${REQUIRED_DOC_SECTIONS.join(", ")} (slug: ${slug}) -->`, "");
+    }
+    return `${lines.join("\n").trimEnd()}\n`;
+}
+export function renderStoryTemplate(name, title) {
+    return [
+        'import { definePreview } from "@builtbyfriends/bench";',
+        `import { ${name} } from "./${name}";`,
+        "",
+        "const preview = definePreview({});",
+        "",
+        `const meta = preview.meta({`,
+        `  title: ${JSON.stringify(title)},`,
+        `  component: ${name},`,
+        "});",
+        "",
+        "export default meta;",
+        "",
+        "export const Default = meta.story({",
+        "  args: {},",
+        "});",
+        ""
+    ].join("\n");
+}
+function findExistingComponent(rootDir, name) {
+    const manifest = buildManifest({ rootDir });
+    const needle = name.trim().toLowerCase();
+    return manifest.components.find((component) => component.name.toLowerCase() === needle);
+}
+function writeFileGuarded(rootDir, filePath, content, force, kind) {
+    if (existsSync(filePath) && !force) {
+        throw new Error(`${kind} already exists: ${relative(rootDir, filePath)} (pass --force to overwrite)`);
+    }
+    writeFileSync(filePath, content, "utf8");
+}
+export function scaffoldComponentDocs(rootDir, options) {
+    const format = options.format ?? "mdx";
+    const ext = format === "mdx" ? "mdx" : "md";
+    const existing = findExistingComponent(rootDir, options.name);
+    const surface = existing ? extractComponentSurface(rootDir, existing) : undefined;
+    const targetDir = resolve(rootDir, options.dir ?? (existing ? dirname(existing.storyFile) : "src/components"));
+    mkdirSync(targetDir, { recursive: true });
+    const title = options.title ?? existing?.title ?? `Components/${options.name}`;
+    const docPath = join(targetDir, `${options.name}.${ext}`);
+    writeFileGuarded(rootDir, docPath, renderComponentDocTemplate({
+        name: options.name,
+        title,
+        format,
+        importSpecifier: surface?.importSpecifier,
+        parts: surface?.exportedParts,
+        storyIds: existing?.stories.map((story) => story.id)
+    }), options.force, "Doc file");
+    let storyFile;
+    if (options.withStory) {
+        const storyPath = join(targetDir, `${options.name}.stories.tsx`);
+        writeFileGuarded(rootDir, storyPath, renderStoryTemplate(options.name, title), options.force, "Story file");
+        storyFile = relative(rootDir, storyPath).replaceAll("\\", "/");
+    }
+    return {
+        docFile: relative(rootDir, docPath).replaceAll("\\", "/"),
+        storyFile,
+        format,
+        requiredSections: REQUIRED_DOC_SECTIONS
+    };
+}
+function parseSections(content) {
+    const sections = new Map();
+    const lines = content.split("\n");
+    let currentHeading;
+    let buffer = [];
+    for (const line of lines) {
+        const headingMatch = /^##\s+(.+?)\s*$/.exec(line);
+        if (headingMatch?.[1]) {
+            if (currentHeading) {
+                sections.set(currentHeading.toLowerCase(), buffer.join("\n").trim());
+            }
+            currentHeading = headingMatch[1];
+            buffer = [];
+            continue;
+        }
+        if (currentHeading) {
+            buffer.push(line);
+        }
+    }
+    if (currentHeading) {
+        sections.set(currentHeading.toLowerCase(), buffer.join("\n").trim());
+    }
+    return sections;
+}
+function sectionFixHint(heading) {
+    if (heading === "Purpose") {
+        return "Add 1–2 direct sentences stating what the component does and the concrete UI problem it solves (read the component source first).";
+    }
+    if (heading === "When Not to Use") {
+        return "Name the specific sibling component(s) to use instead (e.g., AlertDialog vs Dialog, native button vs Button) and when to pick each.";
+    }
+    if (heading === "Composition") {
+        return "Say in prose how the parts go together and what changes them. Bench draws the parts, their sizes and the props, so don't list them again.";
+    }
+    if (heading === "Do / Don't") {
+        return 'Add a <Do caption="..."> and a <Dont caption="..."> holding live JSX of the component: the right way to use it, and a real mistake. Bench draws each and shows its code.';
+    }
+    return "Document the required accessible name (label/aria-label), keyboard interactions (Tab/Enter/Space/Escape/arrows), focus management, and ARIA state attributes.";
+}
+function checkFrontmatter(file, content, issues) {
+    if (extname(file).toLowerCase() !== ".mdx") {
+        return;
+    }
+    const match = /^---\n([\s\S]*?)\n---/.exec(content);
+    if (!match?.[1]) {
+        issues.push({
+            file,
+            code: "MISSING_FRONTMATTER",
+            message: "MDX component doc is missing a YAML frontmatter block at the top of the file.",
+            fix: 'Prepend YAML frontmatter at line 1 with `title` and `component`, e.g.:\n---\ntitle: "Components/MyComponent"\ncomponent: "MyComponent"\n---'
+        });
+        return;
+    }
+    const fm = match[1];
+    if (!/^title:\s*\S+/m.test(fm) || !/^component:\s*\S+/m.test(fm)) {
+        issues.push({
+            file,
+            code: "MISSING_FRONTMATTER",
+            message: "MDX YAML frontmatter is missing required `title` and/or `component` keys.",
+            fix: 'Add both `title: "<Category/ComponentName>"` and `component: "<ComponentName>"` inside the opening `---` frontmatter block.'
+        });
+    }
+}
+function sectionHeadings(content) {
+    return [...content.matchAll(/^##\s+(.+?)\s*$/gm)].map((match) => match[1] ?? "");
+}
+function checkMdxStructure(file, content, issues) {
+    const headings = sectionHeadings(content);
+    const known = new Set(MDX_DOC_SECTIONS.map((heading) => heading.toLowerCase()));
+    const lastRequiredIndex = headings.reduce((last, heading, index) => (known.has(heading.toLowerCase()) ? index : last), -1);
+    for (let index = 0; index < headings.length; index += 1) {
+        const heading = headings[index];
+        if (heading && !known.has(heading.toLowerCase()) && index < lastRequiredIndex) {
+            issues.push({
+                file,
+                code: "UNKNOWN_SECTION",
+                section: heading,
+                message: `Section \`## ${heading}\` appears before the required template sections finish.`,
+                fix: `Place additional sections after \`## ${MDX_DOC_SECTIONS.at(-1)}\`, or move the text into one of: ${MDX_DOC_SECTIONS.join(", ")}.`
+            });
+        }
+    }
+    const order = headings
+        .filter((heading) => known.has(heading.toLowerCase()))
+        .map((heading) => heading.toLowerCase());
+    const expected = MDX_DOC_SECTIONS.map((heading) => heading.toLowerCase()).filter((heading) => order.includes(heading));
+    if (order.join("|") !== expected.join("|")) {
+        issues.push({
+            file,
+            code: "SECTION_ORDER",
+            message: `Sections are out of order: ${order.join(", ")}.`,
+            fix: `Put the sections in this order: ${MDX_DOC_SECTIONS.join(", ")}.`
+        });
+    }
+    if (!/^#\s+\S/m.test(content)) {
+        issues.push({
+            file,
+            code: "MISSING_SECTION",
+            message: "The doc has no `# Title` heading.",
+            fix: "Start the body with `# <Component name>` right after the frontmatter."
+        });
+    }
+    try {
+        const tree = createProcessor(mdxOptions).parse(content);
+        const extras = [];
+        const visit = (node) => {
+            const isJsx = node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement";
+            // A Do or Dont holds live JSX of the component, so anything inside one is allowed.
+            if (isJsx && (node.name === "Do" || node.name === "Dont")) {
+                return;
+            }
+            const isImport = node.type === "mdxjsEsm" &&
+                /^\s*import\s/.test(node.value ?? "") &&
+                !/^\s*export\s/m.test(node.value ?? "");
+            if ((isJsx && node.name !== "Story") ||
+                (node.type === "mdxjsEsm" && !isImport) ||
+                node.type === "mdxFlowExpression" ||
+                node.type === "mdxTextExpression") {
+                extras.push(`${isJsx ? `<${node.name ?? ""}>` : node.type} on line ${node.position?.start.line ?? "?"}`);
+            }
+            node.children?.forEach(visit);
+        };
+        visit(tree);
+        for (const extra of extras) {
+            issues.push({
+                file,
+                code: "MDX_EXTRA_MARKUP",
+                message: `The doc adds its own markup or code: ${extra}. A doc is Markdown, imports, <Story> embeds and <Do>/<Dont> examples only.`,
+                fix: 'Write it as Markdown under the template\'s sections, and show stories with <Story id="..." />.'
+            });
+        }
+    }
+    catch {
+        // A doc that doesn't parse is reported by the compile step below.
+    }
+    try {
+        compileSync(content, mdxOptions);
+    }
+    catch (cause) {
+        issues.push({
+            file,
+            code: "MDX_COMPILE_ERROR",
+            message: `The doc doesn't compile as MDX: ${cause instanceof Error ? cause.message : String(cause)}`,
+            fix: "Fix the MDX so bench can render it as the component's page (close every tag, escape `{` and `<` in prose)."
+        });
+    }
+}
+function checkStoryEmbeds(file, content, issues) {
+    const firstSection = content.search(/^##\s/m);
+    const embeds = [...content.matchAll(/<Story\s+[^>]*id=["']([^"']+)["']/g)];
+    for (const match of embeds) {
+        if (firstSection !== -1 && (match.index ?? 0) > firstSection) {
+            issues.push({
+                file,
+                code: "STORY_PLACEMENT",
+                message: `<Story id="${match[1]}" /> comes after the first section. The component leads the page.`,
+                fix: "Move every <Story> to right under the `# Title`, before `## Purpose`, or drop it: bench leads the page with the live component and its stories."
+            });
+        }
+    }
+}
+function checkRequiredSections(file, sections, issues) {
+    const required = extname(file).toLowerCase() === ".mdx" ? MDX_DOC_SECTIONS : REQUIRED_DOC_SECTIONS;
+    for (const heading of required) {
+        const body = sections.get(heading.toLowerCase());
+        if (body === undefined) {
+            issues.push({
+                file,
+                code: "MISSING_SECTION",
+                section: heading,
+                message: `Missing required heading \`## ${heading}\`.`,
+                fix: `Add a \`## ${heading}\` section. ${sectionFixHint(heading)}`
+            });
+            continue;
+        }
+        if (body.replaceAll(/\s+/g, " ").trim().length < 20) {
+            issues.push({
+                file,
+                code: "EMPTY_SECTION",
+                section: heading,
+                message: `Section \`## ${heading}\` is empty or under 20 characters.`,
+                fix: `Expand \`## ${heading}\` with concrete, component-specific details. ${sectionFixHint(heading)}`
+            });
+        }
+    }
+}
+function checkDoDontExamples(file, sections, issues) {
+    const body = sections.get("do / don't");
+    if (!body) {
+        return;
+    }
+    const hasDo = /<Do\s+caption=["'][^"']{8,}["']/.test(body);
+    const hasDont = /<Dont\s+caption=["'][^"']{8,}["']/.test(body);
+    if (!hasDo || !hasDont) {
+        issues.push({
+            file,
+            code: "MISSING_DO_DONT",
+            section: "Do / Don't",
+            message: 'Section `## Do / Don\'t` needs at least one <Do caption="..."> and one <Dont caption="...">.',
+            fix: sectionFixHint("Do / Don't")
+        });
+    }
+    if (/^```/m.test(body)) {
+        issues.push({
+            file,
+            code: "REPEATS_PAGE",
+            section: "Do / Don't",
+            message: "Section `## Do / Don't` has a code block. Bench shows each example's code under it already.",
+            fix: "Put the example's JSX inside a <Do> or <Dont> instead of a code block."
+        });
+    }
+    if (/\/\/\s*\.\.\./.test(body)) {
+        issues.push({
+            file,
+            code: "CODE_ELLIPSIS_STUB",
+            section: "Do / Don't",
+            message: "Section `## Do / Don't` contains a `// ...` ellipsis stub inside a code example.",
+            fix: "Replace every `// ...` stub with complete, minimal, runnable JSX and real imports so agents can copy the pattern verbatim."
+        });
+    }
+}
+// Bench already draws the anatomy above Composition, so Composition mustn't draw an ASCII/code tree again.
+function checkRepeats(file, sections, issues) {
+    const composition = sections.get("composition");
+    if (composition && /^```/m.test(composition)) {
+        issues.push({
+            file,
+            code: "REPEATS_PAGE",
+            section: "Composition",
+            message: "Section `## Composition` draws the parts as a code block. Bench draws the anatomy above it already.",
+            fix: sectionFixHint("Composition")
+        });
+    }
+}
+function checkPlaceholdersAndSlop(file, content, issues) {
+    for (const { label, pattern } of PLACEHOLDER_PATTERNS) {
+        if (pattern.test(content)) {
+            issues.push({
+                file,
+                code: "UNFILLED_PLACEHOLDER",
+                message: `Document still contains an unfilled template placeholder (${label}).`,
+                fix: `Remove the ${label} and write real documentation derived from the component's TypeScript props, data attributes, and CSF 4 stories (run \`bench show <Component> --md\` to inspect them).`
+            });
+        }
+    }
+    const lower = content.toLowerCase();
+    for (const phrase of SLOP_PHRASES) {
+        if (lower.includes(phrase)) {
+            issues.push({
+                file,
+                code: "SLOP_PHRASE",
+                message: `Document contains generic AI filler phrase "${phrase}".`,
+                fix: `Delete "${phrase}" and state the exact DOM element, interaction behavior, or constraint instead (e.g., what happens on Escape, focus, disabled, or pending state).`
+            });
+        }
+    }
+}
+function checkStoryRefs(file, content, knownStoryIds, issues) {
+    if (!knownStoryIds) {
+        return;
+    }
+    const sampleIds = Array.from(knownStoryIds).slice(0, 5);
+    const validHint = sampleIds.length > 0
+        ? `Valid story IDs include: ${sampleIds.map((id) => `\`${id}\``).join(", ")}.`
+        : "Run `bench list` to see available story IDs.";
+    for (const match of content.matchAll(/<Story\s+[^>]*id=["']([^"']+)["']/g)) {
+        const storyId = match[1];
+        if (storyId && !knownStoryIds.has(storyId)) {
+            issues.push({
+                file,
+                code: "UNKNOWN_STORY_REF",
+                message: `<Story id="${storyId}" /> does not match any CSF 4 story exported in the project.`,
+                fix: `Replace \`id="${storyId}"\` with a real story ID from \`bench list\` (or export the missing story in the component's \`.stories.tsx\`). ${validHint}`
+            });
+        }
+    }
+}
+export function validateComponentDoc(file, content, knownStoryIds, _componentStoryIds = []) {
+    const issues = [];
+    const sections = parseSections(content);
+    if (extname(file).toLowerCase() === ".mdx") {
+        checkMdxStructure(file, content, issues);
+        checkStoryEmbeds(file, content, issues);
+    }
+    checkFrontmatter(file, content, issues);
+    checkRequiredSections(file, sections, issues);
+    checkDoDontExamples(file, sections, issues);
+    checkRepeats(file, sections, issues);
+    checkPlaceholdersAndSlop(file, content, issues);
+    checkStoryRefs(file, content, knownStoryIds, issues);
+    return {
+        ok: issues.length === 0,
+        file,
+        issues
+    };
+}
+export function resolveDocForComponent(rootDir, component, docsDir = "docs") {
+    const storyDir = dirname(resolve(rootDir, component.storyFile));
+    const base = basename(component.storyFile).replace(/\.stories\.[jt]sx?$/, "");
+    const slug = slugify(component.name);
+    const candidates = [
+        join(storyDir, `${component.name}.mdx`),
+        join(storyDir, `${component.name}.md`),
+        join(storyDir, `${base}.mdx`),
+        join(storyDir, `${base}.md`),
+        resolve(rootDir, docsDir, "components", `${slug}.mdx`),
+        resolve(rootDir, docsDir, "components", `${slug}.md`)
+    ];
+    for (const candidate of candidates) {
+        if (existsSync(candidate)) {
+            return candidate;
+        }
+    }
+    return undefined;
+}
+export function checkProjectDocs(rootDir, manifest, options = {}) {
+    const docsDir = options.docsDir ?? "docs";
+    const allowMissing = options.allowMissing ?? false;
+    const knownStoryIds = new Set(manifest.stories.map((story) => story.id));
+    const issues = [];
+    let checkedDocs = 0;
+    let failedDocs = 0;
+    for (const component of manifest.components) {
+        const docAbs = resolveDocForComponent(rootDir, component, docsDir);
+        if (!docAbs) {
+            if (!allowMissing) {
+                failedDocs += 1;
+                issues.push({
+                    file: component.storyFile,
+                    code: "MISSING_DOC",
+                    message: `Component \`${component.name}\` has stories in \`${component.storyFile}\` but no required \`.mdx\`/\`.md\` doc.`,
+                    fix: `Run \`bench new ${component.name} --dir ${dirname(component.storyFile)} --title ${JSON.stringify(component.title)} --format mdx\`, fill every \`TODO\` section using \`bench show ${component.name} --md\`, then re-run \`bench check-docs\`.`
+                });
+            }
+            continue;
+        }
+        checkedDocs += 1;
+        const relPath = relative(rootDir, docAbs).replaceAll("\\", "/");
+        const result = validateComponentDoc(relPath, readFileSync(docAbs, "utf8"), knownStoryIds, component.stories.map((story) => story.id));
+        if (!result.ok) {
+            failedDocs += 1;
+            issues.push(...result.issues);
+        }
+    }
+    return {
+        ok: issues.length === 0,
+        totalComponents: manifest.components.length,
+        checkedDocs,
+        failedDocs,
+        issues
+    };
+}
+//# sourceMappingURL=doc-templates.js.map

@@ -5,14 +5,14 @@ import { z } from "zod"
 import type { StoryLayout } from "./csf.ts"
 
 export type BenchConfig = {
-  title?: string
-  packageName?: string
-  stories?: ReadonlyArray<string>
-  defaultLayout?: StoryLayout
-  tokensManifest?: string
-  setup?: string
-  port?: number
-  auditPaths?: ReadonlyArray<string>
+  title?: string | undefined
+  packageName?: string | undefined
+  stories?: ReadonlyArray<string> | undefined
+  defaultLayout?: StoryLayout | undefined
+  tokensManifest?: string | undefined
+  setup?: string | undefined
+  port?: number | undefined
+  auditPaths?: ReadonlyArray<string> | undefined
 }
 
 export type ResolvedBenchConfig = {
@@ -20,12 +20,12 @@ export type ResolvedBenchConfig = {
   configFile: string | null
   setupFile: string | null
   title: string
-  packageName?: string
-  stories?: ReadonlyArray<string>
-  defaultLayout?: StoryLayout
-  tokensManifest?: string
+  packageName?: string | undefined
+  stories?: ReadonlyArray<string> | undefined
+  defaultLayout?: StoryLayout | undefined
+  tokensManifest?: string | undefined
   port: number
-  auditPaths?: ReadonlyArray<string>
+  auditPaths?: ReadonlyArray<string> | undefined
 }
 
 const configSchema = z.object({

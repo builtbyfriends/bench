@@ -1,0 +1,93 @@
+import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+// The top of a component's page: one live copy of the component, with controls generated from its prop types.
+import { createElement, useLayoutEffect, useRef, useState } from "react";
+import { Input } from "@ui-sdk/react/input";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { ensureForcedStates, force, forcedStates, stateTarget } from "./forced-states.js";
+const NONE = "__bench_none__";
+const LITERAL = /^(?:"([^"]*)"|'([^']*)'|(-?\d+(?:\.\d+)?))$/;
+/** The props a person can change by hand: unions of literals, booleans, numbers, and text. */
+export function controlsFor(props, args) {
+    const controls = [];
+    for (const prop of props) {
+        const parts = prop.type.split("|").map((part) => part.trim());
+        const literals = parts.map((part) => LITERAL.exec(part));
+        if (parts.length > 1 && literals.every(Boolean)) {
+            controls.push({
+                kind: "choice",
+                name: prop.name,
+                options: literals.map((match) => match?.[1] ?? match?.[2] ?? Number(match?.[3])),
+                optional: !prop.required && args[prop.name] === undefined
+            });
+        }
+        else if (prop.type === "boolean") {
+            controls.push({ kind: "boolean", name: prop.name });
+        }
+        else if (prop.type === "number") {
+            controls.push({ kind: "number", name: prop.name });
+        }
+        else if (prop.type === "string" || (prop.type === "ReactNode" && typeof args[prop.name] === "string")) {
+            controls.push({ kind: "text", name: prop.name });
+        }
+    }
+    return controls;
+}
+const label = (name) => name.replaceAll(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (first) => first.toUpperCase());
+function Choice({ name, value, options, onChange }) {
+    return (_jsxs("div", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: name }), _jsxs(SegmentedControl, { "aria-label": name, value: value, onValueChange: (next) => {
+                    if (next) {
+                        onChange(next);
+                    }
+                }, children: [_jsx(SegmentedControlIndicator, {}), options.map((option) => (_jsx(SegmentedControlItem, { value: option.value, children: option.text }, option.value)))] })] }));
+}
+const decorate = (decorators, render) => decorators.reduce((inner, decorator) => () => decorator(inner, { args: {}, parameters: {}, tags: [] }), render)();
+export function Playground({ target, props, decorators }) {
+    const [values, setValues] = useState(() => ({ ...target?.args }));
+    const [state, setState] = useState("rest");
+    const stage = useRef(null);
+    const [hasControl, setHasControl] = useState(false);
+    const controls = target ? controlsFor(props, target.args) : [];
+    // A forced state goes on a fresh copy each time, so the copy is keyed by the state.
+    useLayoutEffect(() => {
+        const area = stage.current;
+        const control = area ? stateTarget(area) : null;
+        setHasControl(Boolean(control));
+        if (area && control && state !== "rest") {
+            ensureForcedStates();
+            force(control, area, state);
+        }
+    }, [state, values, target]);
+    if (!target) {
+        return null;
+    }
+    const drawn = decorate(decorators, () => createElement(target.component, values));
+    const set = (name, value) => setValues((current) => ({ ...current, [name]: value }));
+    return (_jsxs("section", { className: "bench-playground", "aria-label": "Playground", children: [_jsx("div", { ref: stage, className: "bench-playground-stage", "data-bench-stage": "", inert: state !== "rest", children: drawn }, `${state}-${JSON.stringify(values)}`), _jsxs("div", { className: "bench-playground-controls", children: [controls.map((control) => {
+                        if (control.kind === "choice") {
+                            const options = [
+                                ...(control.optional ? [{ value: NONE, text: "Default" }] : []),
+                                ...control.options.map((option) => ({ value: String(option), text: String(option) }))
+                            ];
+                            return (_jsx(Choice, { name: label(control.name), value: values[control.name] === undefined
+                                    ? control.optional
+                                        ? NONE
+                                        : ""
+                                    : String(values[control.name]), options: options, onChange: (next) => set(control.name, next === NONE ? undefined : control.options.find((option) => String(option) === next)) }, control.name));
+                        }
+                        if (control.kind === "boolean") {
+                            const controlLabel = label(control.name);
+                            return (_jsxs("label", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: controlLabel }), _jsx(Switch, { "aria-label": controlLabel, checked: values[control.name] === true, onCheckedChange: (checked) => set(control.name, checked), children: _jsx(SwitchThumb, {}) })] }, control.name));
+                        }
+                        if (control.kind === "number") {
+                            const controlLabel = label(control.name);
+                            return (_jsxs("label", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: controlLabel }), _jsx(Input, { type: "number", "aria-label": controlLabel, value: typeof values[control.name] === "number" ? String(values[control.name]) : "", onValueChange: (next) => set(control.name, next === "" ? undefined : Number(next)) })] }, control.name));
+                        }
+                        const controlLabel = label(control.name);
+                        return (_jsxs("label", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: controlLabel }), _jsx(Input, { "aria-label": controlLabel, value: typeof values[control.name] === "string" ? String(values[control.name]) : "", onValueChange: (next) => set(control.name, next) })] }, control.name));
+                    }), hasControl || state !== "rest" ? (_jsx(Choice, { name: "State", value: state, options: [
+                            { value: "rest", text: "Rest" },
+                            ...forcedStates.map(({ name, state: forced }) => ({ value: forced, text: name }))
+                        ], onChange: (next) => setState(next === "rest" ? "rest" : (forcedStates.find((item) => item.state === next)?.state ?? "rest")) })) : null] })] }));
+}
+//# sourceMappingURL=Playground.js.map

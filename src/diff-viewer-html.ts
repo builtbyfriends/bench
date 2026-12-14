@@ -9,11 +9,11 @@ type EmbeddedEntry = {
   diffPixels: number
   totalPixels: number
   diffRatio: number
-  width?: number
-  height?: number
-  beforeDataUrl?: string
-  afterDataUrl?: string
-  diffDataUrl?: string
+  width?: number | undefined
+  height?: number | undefined
+  beforeDataUrl?: string | undefined
+  afterDataUrl?: string | undefined
+  diffDataUrl?: string | undefined
 }
 
 function escapeHtml(value: string): string {

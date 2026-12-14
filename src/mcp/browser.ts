@@ -12,15 +12,15 @@ export type RenderStoryOptions = {
   viewerUrl: string
   storyId: string
   theme: "light" | "dark"
-  width?: number
-  height?: number
-  scale?: number
-  format?: ScreenshotFormat
-  quality?: number
-  crop?: ScreenshotCrop
-  includeScreenshot?: boolean
-  includeA11y?: boolean
-  includeAria?: boolean
+  width?: number | undefined
+  height?: number | undefined
+  scale?: number | undefined
+  format?: ScreenshotFormat | undefined
+  quality?: number | undefined
+  crop?: ScreenshotCrop | undefined
+  includeScreenshot?: boolean | undefined
+  includeA11y?: boolean | undefined
+  includeAria?: boolean | undefined
 }
 
 export type AxeViolationSummary = {
@@ -254,7 +254,7 @@ export class ViewerBrowserPool {
       const pending = chromium
         .launch({
           headless: true,
-          executablePath: process.env.BENCH_CHROMIUM
+          ...(process.env.BENCH_CHROMIUM ? { executablePath: process.env.BENCH_CHROMIUM } : {})
         })
         .then((browser) => {
           browser.on("disconnected", () => {

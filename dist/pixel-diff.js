@@ -1,0 +1,165 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import pixelmatch from "pixelmatch";
+import { PNG } from "pngjs";
+function padImageData(png, targetWidth, targetHeight) {
+    if (png.width === targetWidth && png.height === targetHeight) {
+        return new Uint8Array(png.data.buffer, png.data.byteOffset, png.data.byteLength);
+    }
+    const padded = new Uint8Array(targetWidth * targetHeight * 4);
+    for (let y = 0; y < png.height; y += 1) {
+        const srcStart = y * png.width * 4;
+        const srcEnd = srcStart + png.width * 4;
+        const dstStart = y * targetWidth * 4;
+        padded.set(png.data.subarray(srcStart, srcEnd), dstStart);
+    }
+    return padded;
+}
+export function diffPngBuffers(beforePng, afterPng, options = {}) {
+    if (Buffer.compare(beforePng, afterPng) === 0) {
+        const decoded = PNG.sync.read(beforePng);
+        const totalPixels = decoded.width * decoded.height;
+        return {
+            identical: true,
+            width: decoded.width,
+            height: decoded.height,
+            beforeWidth: decoded.width,
+            beforeHeight: decoded.height,
+            afterWidth: decoded.width,
+            afterHeight: decoded.height,
+            diffPixels: 0,
+            totalPixels,
+            diffRatio: 0
+        };
+    }
+    const before = PNG.sync.read(beforePng);
+    const after = PNG.sync.read(afterPng);
+    const width = Math.max(before.width, after.width);
+    const height = Math.max(before.height, after.height);
+    const totalPixels = width * height;
+    const beforeData = padImageData(before, width, height);
+    const afterData = padImageData(after, width, height);
+    const diff = new PNG({ width, height });
+    const diffPixels = pixelmatch(beforeData, afterData, diff.data, width, height, {
+        threshold: options.threshold ?? 0.1,
+        includeAA: options.includeAA ?? false,
+        alpha: 0.15,
+        diffColor: [239, 68, 68],
+        diffColorAlt: [59, 130, 246]
+    });
+    const diffRatio = totalPixels > 0 ? Number((diffPixels / totalPixels).toFixed(6)) : 0;
+    const result = {
+        identical: diffPixels === 0,
+        width,
+        height,
+        beforeWidth: before.width,
+        beforeHeight: before.height,
+        afterWidth: after.width,
+        afterHeight: after.height,
+        diffPixels,
+        totalPixels,
+        diffRatio
+    };
+    if (diffPixels > 0) {
+        result.diffPng = PNG.sync.write(diff);
+    }
+    return result;
+}
+function parseShotKey(fileName) {
+    const stem = basename(fileName, ".png");
+    const dotIdx = stem.lastIndexOf(".");
+    if (dotIdx !== -1) {
+        const maybeTheme = stem.slice(dotIdx + 1);
+        if (maybeTheme === "light" || maybeTheme === "dark") {
+            return { key: stem, storyId: stem.slice(0, dotIdx), theme: maybeTheme };
+        }
+    }
+    return { key: stem, storyId: stem, theme: "light" };
+}
+function listPngFiles(dir) {
+    const files = new Map();
+    if (!existsSync(dir)) {
+        return files;
+    }
+    for (const name of readdirSync(dir)) {
+        if (name.endsWith(".png")) {
+            files.set(name, resolve(dir, name));
+        }
+    }
+    return files;
+}
+export function compareShotDirectories(beforeDir, afterDir, outDir, options = {}) {
+    const started = performance.now();
+    const beforeFiles = listPngFiles(beforeDir);
+    const afterFiles = listPngFiles(afterDir);
+    const allNames = [...new Set([...beforeFiles.keys(), ...afterFiles.keys()])].toSorted();
+    const resolvedOut = resolve(outDir);
+    mkdirSync(resolvedOut, { recursive: true });
+    const entries = [];
+    for (const fileName of allNames) {
+        const { key, storyId, theme } = parseShotKey(fileName);
+        const beforePath = beforeFiles.get(fileName);
+        const afterPath = afterFiles.get(fileName);
+        if (!beforePath && afterPath) {
+            entries.push({
+                key,
+                storyId,
+                theme,
+                status: "added",
+                diffPixels: 0,
+                totalPixels: 0,
+                diffRatio: 1,
+                afterPath
+            });
+            continue;
+        }
+        if (beforePath && !afterPath) {
+            entries.push({
+                key,
+                storyId,
+                theme,
+                status: "removed",
+                diffPixels: 0,
+                totalPixels: 0,
+                diffRatio: 1,
+                beforePath
+            });
+            continue;
+        }
+        if (!beforePath || !afterPath) {
+            continue;
+        }
+        const result = diffPngBuffers(readFileSync(beforePath), readFileSync(afterPath), options);
+        const entry = {
+            key,
+            storyId,
+            theme,
+            status: result.identical ? "unchanged" : "changed",
+            diffPixels: result.diffPixels,
+            totalPixels: result.totalPixels,
+            diffRatio: result.diffRatio,
+            width: result.width,
+            height: result.height,
+            beforePath,
+            afterPath
+        };
+        if (result.diffPng) {
+            const diffPath = join(resolvedOut, `${key}.diff.png`);
+            writeFileSync(diffPath, result.diffPng);
+            entry.diffPath = diffPath;
+        }
+        entries.push(entry);
+    }
+    entries.sort((a, b) => b.diffRatio - a.diffRatio || a.key.localeCompare(b.key));
+    return {
+        generatedAt: new Date().toISOString(),
+        durationMs: Math.round(performance.now() - started),
+        totalChecked: entries.length,
+        changedCount: entries.filter((item) => item.status === "changed").length,
+        addedCount: entries.filter((item) => item.status === "added").length,
+        removedCount: entries.filter((item) => item.status === "removed").length,
+        unchangedCount: entries.filter((item) => item.status === "unchanged").length,
+        entries
+    };
+}
+//# sourceMappingURL=pixel-diff.js.map

@@ -29,8 +29,8 @@ export type StoryArgs = Record<string, never>
 export type StoryContext<TArgs = StoryArgs> = {
   args: TArgs
   parameters: ViewerParameters
-  title?: string
-  name?: string
+  title?: string | undefined
+  name?: string | undefined
   tags: ReadonlyArray<string>
 }
 
@@ -95,15 +95,15 @@ export type StoryInput<TArgs> = {
 }
 
 export type ComposedStory<TComponent, TArgs> = {
-  title?: string
-  name?: string
-  component?: TComponent
+  title?: string | undefined
+  name?: string | undefined
+  component?: TComponent | undefined
   args: Partial<TArgs>
   decorators: ReadonlyArray<Decorator<TArgs>>
   parameters: ViewerParameters
   tags: ReadonlyArray<string>
-  render?: RenderFn<TArgs>
-  play?: PlayFn<TArgs>
+  render?: RenderFn<TArgs> | undefined
+  play?: PlayFn<TArgs> | undefined
 }
 
 export type CsfStory<TComponent, TArgs> = {
@@ -311,8 +311,8 @@ export function definePreview<TPreviewArgs = StoryArgs>(
 export type AnyCsfStory = {
   readonly [STORY_SYMBOL]: true
   readonly composed: {
-    readonly title?: string
-    readonly name?: string
+    readonly title?: string | undefined
+    readonly name?: string | undefined
     readonly parameters: ViewerParameters
     readonly tags: ReadonlyArray<string>
   }
@@ -332,8 +332,8 @@ export type StoryModuleValue =
 export type ViewerDecoratorContext = {
   args: StoryArgs
   parameters: ViewerParameters
-  title?: string
-  name?: string
+  title?: string | undefined
+  name?: string | undefined
   tags: ReadonlyArray<string>
 }
 
@@ -365,8 +365,8 @@ type Csf3MetaObject = {
 export type ResolvedStory = {
   readonly Component: () => ReactElement
   readonly parameters: ViewerParameters
-  readonly title?: string
-  readonly name?: string
+  readonly title?: string | undefined
+  readonly name?: string | undefined
   readonly tags: ReadonlyArray<string>
 }
 

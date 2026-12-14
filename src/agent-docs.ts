@@ -11,7 +11,7 @@ export type SubPartPropsDoc = {
 }
 
 export type ComponentDocSurface = {
-  packageName?: string
+  packageName?: string | undefined
   importSpecifier: string
   exportedParts: ReadonlyArray<string>
   exportedHelpers: ReadonlyArray<string>
@@ -19,8 +19,8 @@ export type ComponentDocSurface = {
   dataSlots: ReadonlyArray<string>
   dataAttributes: ReadonlyArray<string>
   cssVariables: ReadonlyArray<string>
-  uiSdkPrimitive?: string
-  summary?: string
+  uiSdkPrimitive?: string | undefined
+  summary?: string | undefined
   inheritedProps: ReadonlyArray<string>
 }
 
@@ -34,9 +34,9 @@ export type GeneratedAgentDocs = {
 export type DocFormat = "md" | "mdx"
 
 export type RenderComponentDocOptions = {
-  includeSource?: boolean
-  format?: DocFormat
-  maxSourceLines?: number
+  includeSource?: boolean | undefined
+  format?: DocFormat | undefined
+  maxSourceLines?: number | undefined
 }
 
 const packageJsonSchema = z.object({
@@ -45,7 +45,7 @@ const packageJsonSchema = z.object({
 })
 
 type PackageMeta = {
-  name?: string
+  name?: string | undefined
   exportKeys: ReadonlySet<string>
 }
 
@@ -188,7 +188,7 @@ function findUiSdkDocFile(rootDir: string, primitive: string): string | undefine
 }
 
 type UiSdkDocInfo = {
-  summary?: string
+  summary?: string | undefined
   props: Array<string>
 }
 
@@ -586,7 +586,7 @@ export type ComponentSearchMatch = {
   title: string
   importSpecifier: string
   exportedParts: ReadonlyArray<string>
-  summary?: string
+  summary?: string | undefined
   score: number
 }
 
