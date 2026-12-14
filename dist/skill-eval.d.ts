@@ -28,6 +28,8 @@ export type SkillEvalScenario = {
     requirePatterns?: ReadonlyArray<string> | undefined;
     /** Regex patterns (case-insensitive) that must NOT match code blocks in the final answer. */
     forbidCodePatterns?: ReadonlyArray<string> | undefined;
+    /** Write extracted labeled fenced files into a fresh `bench init` workspace and grade with `bench check`. */
+    verifyWithBenchCheck?: boolean | undefined;
     /** Known-good output for deterministic --offline verification. */
     fixtureOutput?: string | undefined;
     /** Plausible bad output for baseline/negative testing. */
@@ -85,7 +87,7 @@ export declare function scoreSkillResponse(options: {
     toolCalls?: number | undefined;
     toolsUsed?: ReadonlyArray<string> | undefined;
     tokens?: number | undefined;
-}): SkillEvalScore;
+}): Promise<SkillEvalScore>;
 export declare function runSkillEval(options: RunSkillEvalOptions): Promise<SkillEvalSummary>;
 export declare function renderSkillEvalMarkdown(summary: SkillEvalSummary): string;
 //# sourceMappingURL=skill-eval.d.ts.map

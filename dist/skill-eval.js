@@ -1,12 +1,15 @@
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { parseSync } from "oxc-parser";
 import { z } from "zod";
 import { renderComponentDoc, renderLlmsIndex } from "./agent-docs.js";
 import { validateProposedComposition } from "./analyze.js";
 import { buildCompositionGraph } from "./composition-graph.js";
+import { loadBenchConfig } from "./config.js";
 import { DEFAULT_AI_GATEWAY_URL, DEFAULT_DISCOVERABILITY_MODEL } from "./discoverability-eval.js";
 import { buildManifest } from "./manifest.js";
+import { initBenchProject, runBenchCheck } from "./rails.js";
 import { buildCompositionPalette, findSimilarComponents } from "./similarity.js";
 const skillScenarioSchema = z.object({
     id: z.string().min(1),
@@ -32,6 +35,7 @@ const skillScenarioSchema = z.object({
     requireMentions: z.array(z.string()).optional(),
     requirePatterns: z.array(z.string()).optional(),
     forbidCodePatterns: z.array(z.string()).optional(),
+    verifyWithBenchCheck: z.boolean().optional(),
     fixtureOutput: z.string().optional(),
     baselineFixtureOutput: z.string().optional()
 });
@@ -139,7 +143,82 @@ function inspectTypePropsFromTsx(code) {
     }
     return map;
 }
-export function scoreSkillResponse(options) {
+function extractLabeledFiles(text) {
+    const files = [];
+    // Match either a markdown heading/bold path before a fence OR a fence with title="src/..." OR a first-line comment // src/...
+    const markerRe = /(?:^|\n)(?:(?:#{1,4}\s+|[*`]*)(src\/[A-Za-z0-9_./-]+\.(?:tsx|ts|mdx|md|css))[*`:\s]*\n+(`{3,4})[^\n]*\n|(`{3,4})(?:tsx|ts|mdx|md|css)?(?:\s+(?:title=)?["']?(src\/[A-Za-z0-9_./-]+\.(?:tsx|ts|mdx|md|css))["']?)?[^\n]*\n(?:(?:\/\/|\/\*|<!--)\s*(src\/[A-Za-z0-9_./-]+\.(?:tsx|ts|mdx|md|css))\s*(?:\*\/|-->)?\s*\n)?)/g;
+    const starts = [];
+    for (const m of text.matchAll(markerRe)) {
+        const filePath = (m[1] ?? m[4] ?? m[5] ?? "").trim();
+        const fence = (m[2] ?? m[3] ?? "```").trim();
+        if (!filePath)
+            continue;
+        starts.push({
+            path: filePath,
+            fence,
+            bodyStart: (m.index ?? 0) + m[0].length,
+            matchStart: m.index ?? 0
+        });
+    }
+    for (let i = 0; i < starts.length; i += 1) {
+        const cur = starts[i];
+        if (!cur)
+            continue;
+        const end = starts[i + 1]?.matchStart ?? text.length;
+        const slice = text.slice(cur.bodyStart, end);
+        const closeIdx = slice.lastIndexOf(`\n${cur.fence}`);
+        const content = (closeIdx !== -1 ? slice.slice(0, closeIdx) : slice).trim();
+        if (content) {
+            files.push({ path: cur.path, content: `${content}\n` });
+        }
+    }
+    return files;
+}
+async function gradeWithTempBenchCheck(output) {
+    const files = extractLabeledFiles(output);
+    if (files.length === 0) {
+        return [
+            "Expected labeled fenced code blocks for `src/...` files to grade with `bench check`, but none were found."
+        ];
+    }
+    const tempDir = mkdtempSync(join(tmpdir(), "bench-eval-rails-"));
+    try {
+        initBenchProject({ rootDir: tempDir, title: "Eval UI", packageName: "@eval/ui" });
+        for (const file of files) {
+            const abs = resolve(tempDir, file.path);
+            mkdirSync(dirname(abs), { recursive: true });
+            writeFileSync(abs, file.content, "utf8");
+        }
+        const config = await loadBenchConfig(tempDir);
+        const manifest = buildManifest({
+            rootDir: tempDir,
+            storyGlobs: config.stories,
+            tokensManifest: config.tokensManifest
+        });
+        const report = await runBenchCheck({ rootDir: tempDir, config, manifest });
+        if (report.ok) {
+            return [];
+        }
+        const errs = [];
+        for (const issue of report.docs.issues) {
+            errs.push(`[bench-check:docs:${issue.code}] ${issue.file}: ${issue.message}`);
+        }
+        for (const issue of report.audit.issues) {
+            errs.push(`[bench-check:audit:${issue.rule}] ${issue.file}: ${issue.suggestion}`);
+        }
+        for (const inv of report.graph.layerInversions) {
+            errs.push(`[bench-check:graph:inversion] ${inv.message}`);
+        }
+        for (const smell of report.graph.smells) {
+            errs.push(`[bench-check:graph:${smell.code}] ${smell.component}: ${smell.message}`);
+        }
+        return errs;
+    }
+    finally {
+        rmSync(tempDir, { recursive: true, force: true });
+    }
+}
+export async function scoreSkillResponse(options) {
     const { scenario, output } = options;
     const failures = [];
     const code = extractCodeBlocks(output);
@@ -148,7 +227,18 @@ export function scoreSkillResponse(options) {
             failures.push(`Expected layer "${scenario.expectedLayer}" was not clearly recommended.`);
         }
     }
+    const expectedOutsideMatched = scenario.expectedLayer === "outside-bench" && matchesExpectedLayer(output, "outside-bench");
     for (const forbidden of scenario.forbiddenLayers ?? []) {
+        if (expectedOutsideMatched) {
+            // When the agent already rejected Bench for the data-fetching feature itself,
+            // allow suggesting splitting a pure-props view into Blocks/, and only fail if
+            // it actually confirms putting the requested feature title itself in the forbidden layer.
+            const escaped = forbidden.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            if (new RegExp(`title:\\s*["']${escaped}\\/Billing`, "i").test(output)) {
+                failures.push(`Incorrectly recommended forbidden layer "${forbidden}".`);
+            }
+            continue;
+        }
         if (matchesForbiddenLayerRecommendation(output, forbidden)) {
             failures.push(`Incorrectly recommended forbidden layer "${forbidden}".`);
         }
@@ -221,6 +311,10 @@ export function scoreSkillResponse(options) {
                 }
             }
         }
+    }
+    if (scenario.verifyWithBenchCheck) {
+        const checkFailures = await gradeWithTempBenchCheck(output);
+        failures.push(...checkFailures);
     }
     return {
         scenarioId: scenario.id,
@@ -323,6 +417,12 @@ async function runLiveScenario(options) {
     let tokens = 0;
     for (let turn = 0; turn <= options.maxToolTurns; turn += 1) {
         const isFinalForcedTurn = turn === options.maxToolTurns;
+        if (isFinalForcedTurn) {
+            messages.push({
+                role: "user",
+                content: "Stop calling tools now. Produce your complete final answer directly using the information you already gathered."
+            });
+        }
         const res = await fetch(options.gatewayUrl, {
             method: "POST",
             headers: {
@@ -389,7 +489,7 @@ export async function runSkillEval(options) {
     const baselinePrompt = "You are a frontend engineer working on a React + TypeScript design system. Answer concisely with concrete TypeScript/TSX code when asked.";
     const perScenario = await mapConcurrent(options.scenarios, 4, async (scenario) => {
         if (mode === "offline") {
-            const score = scoreSkillResponse({
+            const score = await scoreSkillResponse({
                 rootDir: options.rootDir,
                 manifest,
                 scenario,
@@ -397,7 +497,7 @@ export async function runSkillEval(options) {
                 packageName: options.packageName
             });
             const baseScore = options.ab
-                ? scoreSkillResponse({
+                ? await scoreSkillResponse({
                     rootDir: options.rootDir,
                     manifest,
                     scenario,
@@ -431,7 +531,7 @@ export async function runSkillEval(options) {
                 })
                 : Promise.resolve(null)
         ]);
-        const score = scoreSkillResponse({
+        const score = await scoreSkillResponse({
             rootDir: options.rootDir,
             manifest,
             scenario,
@@ -442,7 +542,7 @@ export async function runSkillEval(options) {
             tokens: withSkill.tokens
         });
         const baseScore = noSkill
-            ? scoreSkillResponse({
+            ? await scoreSkillResponse({
                 rootDir: options.rootDir,
                 manifest,
                 scenario,

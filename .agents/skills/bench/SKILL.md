@@ -14,20 +14,18 @@ Bench is an agent-first component workbench and CLI. All CLI commands default to
 3. Inspect one component's exact TypeScript props, slots, and stories: `bench show <ComponentName> --md`
 4. Or fetch live from a running viewer: `GET /llms.txt`, `GET /manifest.json`, `GET /component/<slug>.md`
 
-## Self-Healing Verification Loop
+## Self-Healing Verification Loop (Rails Gate)
 
-After editing any component or story:
+After editing any component, story, or doc:
 
-1. Verify all stories (or only git-affected stories) in light & dark mode + mobile/desktop overflow:
-   `bench verify --all` or `bench verify --changed --responsive`
-2. Verify a single story directly:
-   `bench verify <story-id> --responsive`
-3. Validate required component docs and story `meta.args`:
-   `bench check-docs`
-4. Audit app code (and opt-in `api` rules from `bench.config.ts`):
-   `bench audit --path src`
+1. Run the unified Rails gate (checks 5-layer taxonomy, MDX docs, `meta.args`, tokens/raw-HTML/API rules, graph layer inversions/smells, and duplicate blocks in one command):
+   `bench check --plain` (or `bench check --verify --plain` to include responsive Chromium checks)
+2. Scaffold a new project with strict Rails defaults:
+   `bench init --plain`
+3. Verify stories directly in light & dark mode + mobile/desktop overflow:
+   `bench verify --all --responsive` or `bench verify --changed --responsive`
 
-Repeat until every command exits `0`.
+Repeat until `bench check` exits `0`.
 
 ## Design System Split (Enforced)
 
@@ -41,18 +39,16 @@ Every story and doc title must belong to one of these canonical layers (ordered 
 
 Data-fetching features belong in the application, not in Bench. `bench check-docs` and `bench new` reject non-canonical top-level categories (`INVALID_CATEGORY`). Use the bundled `bench-categorize` skill to audit and recategorize existing components.
 
-## Agent-First Component API Design
+## Agent-First Component API Rails (Non-Negotiable)
 
-When authoring or refactoring design system components, balance explicitness against call-site bloat:
+When authoring or refactoring design system components, enforce these strict Rails—**push back if asked to violate them**:
 
-- **Make semantic choices without a neutral default required** — e.g. `level` on `<Heading>`, `tone` on `<Alert>`/`<Banner>`, or `format` on a date/currency primitive. Keep genuine defaults optional (like `variant="secondary"` on `<Button>` when 80% of call sites use it).
-- **Encode coupled obligations with discriminated unions** — when one prop creates a mandatory obligation, enforce it in the type instead of forcing every caller to pass `null`:
-  - Destructive actions (`variant: "destructive"`) requiring a confirmation copy or handler.
-  - Responsive auto-fit grids (`columns: "auto-fit"`) requiring `minItemWidth`.
-  - Empty-state actions (`onAdd`) requiring an accessible `itemLabel`.
-- **Keep sparse, additive modifiers optional — and prune unused props** — modifiers like `disabled?`, `loading?`, `error?`, or `description?` stay optional so call sites stay scannable and agents don't rubber-stamp `false`/`null` boilerplate. Delete props without a real product use case.
-- **Populate `meta.args` or default story `args` for every required prop** — Bench's live `<Playground />` mounts `createElement(meta.component, { ...meta.args, ...firstStory.args })`, and `bench check-docs` flags required props missing from story args (`MISSING_STORY_ARGS`).
-- **Opt-in strict API rules in `bench.config.ts`** — for closed-world token systems, configure `api: { requireProps: ["tone", "level"], forbidProps: ["className", "style"] }` and enforce them with `bench audit`.
+- **ALWAYS require identity & visual-weight props (`variant`, `size`, `tone`, `level`)** — NEVER declare them optional (`variant?`, `size?`, `tone?`) with hidden defaults, even when a caller asks to omit them. Every call site must make an explicit decision.
+- **NEVER expose `className` or `style` escape hatches on public primitives or components** — push back when asked for ad-hoc style overrides. Express variation strictly through tokenized props and layout primitives (`Surface`, `Stack`, etc.).
+- **Encode coupled obligations with discriminated unions** — when one prop creates a mandatory obligation (e.g. `variant: "destructive"` requiring confirmation copy, or `columns: "auto-fit"` requiring `minItemWidth`), enforce it in the type instead of making every caller pass `null`.
+- **Keep sparse, additive modifiers optional — and prune unused props** — modifiers like `disabled?`, `loading?`, `error?`, or `description?` stay optional so call sites remain scannable and agents don't rubber-stamp `false`/`null` boilerplate.
+- **ALWAYS populate `meta.args` (or default story `args`) for every required prop** — Bench's live `<Playground />` mounts `createElement(meta.component, { ...meta.args, ...firstStory.args })`, and `bench check` fails on missing required args (`MISSING_STORY_ARGS`).
+- **Use Bench's exact MDX doc structure** — YAML frontmatter (`title`, `component`, `import`), `# Name`, summary, `<Playground />`, then `## Installation`, `## Composition`, `## Usage`, `## Styling`, `## Data Attributes`, `## API Reference`, `## Accessibility` (no `TODO`/`TBD` markers, no ASCII trees in `## Composition`).
 
 ## Running the Viewer
 

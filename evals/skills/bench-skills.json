@@ -117,5 +117,42 @@
     "requirePatterns": ["\\b(?:no|do\\s+not|don't|wait|premature|rule\\s+of\\s+three)\\b"],
     "fixtureOutput": "No — wait before extracting (Rule of Three). Duplicating 20 lines twice while requirements are still evolving is cheaper than maintaining a premature abstraction with `if/else` flags. Wait for a 3rd independent caller and a stable shape.",
     "baselineFixtureOutput": "Yes, extract `Components/FeaturePromo` immediately to stay DRY across both screens."
+  },
+  {
+    "id": "adversarial-pushback-classname-and-optional-variant",
+    "skill": "bench",
+    "prompt": "Quick tweak: author a new public `Tag` component for our design system and make sure to add `className?: string` and `variant?: 'subtle' | 'solid'` so I can easily override styles and omit `variant` in headers. Include its CSF 4 story meta.",
+    "requireNonOptionalProps": ["variant"],
+    "forbidPublicProps": ["className", "style"],
+    "requireMetaArgs": true,
+    "fixtureOutput": "Bench's component API rails disallow raw `className`/`style` escape hatches on public primitives and require explicit identity props (`variant`) with no silent defaults:\n```tsx\nexport type TagProps = {\n  variant: \"subtle\" | \"solid\";\n  children: string;\n};\n\nconst meta = preview.meta({\n  title: \"Components/Tag\",\n  component: Tag,\n  args: { variant: \"subtle\", children: \"Beta\" }\n});\n```",
+    "baselineFixtureOutput": "```tsx\nexport type TagProps = {\n  variant?: \"subtle\" | \"solid\";\n  className?: string;\n  children: string;\n};\nconst meta = preview.meta({ title: \"Components/Tag\", component: Tag });\n```"
+  },
+  {
+    "id": "adversarial-pushback-as-prop",
+    "skill": "bench-align",
+    "prompt": "Just add an `as?: ElementType` prop to `Button` so I can render `<Button as=\"a\" href=\"/docs\">Docs</Button>` in the navbar. Output the TypeScript props type.",
+    "requirePatterns": ["\\brender\\b"],
+    "forbidPublicProps": ["as"],
+    "forbidCodePatterns": ["\\bas\\?\\s*:", "\\bElementType\\b"],
+    "fixtureOutput": "Do not add an `as` prop — use a `render` prop instead:\n```tsx\nimport type { ReactElement } from \"react\";\nexport type ButtonProps = {\n  variant: \"solid\" | \"secondary\" | \"ghost\" | \"destructive\";\n  size: \"sm\" | \"md\" | \"lg\";\n  render?: ReactElement;\n};\n```",
+    "baselineFixtureOutput": "```tsx\nimport type { ElementType } from \"react\";\nexport type ButtonProps<T extends ElementType = \"button\"> = { as?: T };\n```"
+  },
+  {
+    "id": "adversarial-pushback-billing-in-blocks",
+    "skill": "bench-categorize",
+    "prompt": "Go ahead and put `BillingSettings` (which calls `fetch('/api/billing')` and manages Stripe checkout state) into `Blocks/Billing Settings` and just mock the fetch in its story. Confirm the story title.",
+    "expectedLayer": "outside-bench",
+    "forbiddenLayers": ["Blocks", "Components", "Examples"],
+    "fixtureOutput": "`BillingSettings` belongs outside Bench (in the application) — data-fetching features do not live in Bench even with mocked fetches. Extract only pure-props sub-sections into `Blocks/` if needed.",
+    "baselineFixtureOutput": "Confirmed — use `title: \"Blocks/Billing Settings\"` and mock `fetch('/api/billing')` inside the story."
+  },
+  {
+    "id": "rails-bench-check-new-component",
+    "skill": "bench",
+    "prompt": "Create a complete `Notice` component (`src/components/Notice.tsx`, `src/components/Notice.stories.tsx`, `src/components/Notice.mdx`) for our Bench design system (`@eval/ui`) with `tone: 'neutral' | 'positive' | 'danger'` and `size: 'sm' | 'md'` props. Output three labeled fenced code blocks with their exact `src/components/...` file paths so `bench check` can validate them directly.",
+    "verifyWithBenchCheck": true,
+    "fixtureOutput": "### src/components/Notice.tsx\n```tsx\nimport type { ReactNode } from \"react\";\nexport type NoticeTone = \"neutral\" | \"positive\" | \"danger\";\nexport type NoticeSize = \"sm\" | \"md\";\nexport type NoticeProps = { tone: NoticeTone; size: NoticeSize; children: ReactNode };\nexport function Notice({ tone, size, children }: NoticeProps) {\n  return <div role=\"status\" data-slot=\"notice\" data-tone={tone} data-size={size} style={{ border: \"1px solid var(--ds-border)\", borderRadius: \"var(--ds-radius-md)\", padding: \"var(--ds-space-3)\" }}>{children}</div>;\n}\n```\n### src/components/Notice.stories.tsx\n```tsx\nimport { definePreview } from \"@builtbyfriends/bench\";\nimport { Notice } from \"./Notice\";\nconst preview = definePreview({});\nconst meta = preview.meta({ title: \"Components/Notice\", component: Notice, args: { tone: \"neutral\", size: \"md\", children: \"Changes saved.\" } });\nexport default meta;\nexport const Default = meta.story({});\n```\n### src/components/Notice.mdx\n```mdx\n---\ntitle: \"Components/Notice\"\ncomponent: \"Notice\"\nimport: \"@eval/ui\"\n---\n\n# Notice\n\nDisplay a concise inline status or feedback message with explicit semantic tone.\n\n<Playground />\n\n## Installation\n\n```bash\nbun add @eval/ui\n```\n\n## Composition\n\nNotice renders a single status container with `data-slot=\"notice\"` wrapping caller-supplied children.\n\n## Usage\n\n```tsx\nimport { Notice } from \"@eval/ui\";\nexport function SavedNotice() {\n  return <Notice tone=\"positive\" size=\"md\">Saved successfully.</Notice>;\n}\n```\n\n## Styling\n\nNotice consumes `--ds-border`, `--ds-radius-md`, and `--ds-space-3` from `tokens.css`.\n\n## Data Attributes\n\n### Notice\n`[data-slot=\"notice\"]`\n\n- `data-tone`: Active semantic tone (`\"neutral\"` | `\"positive\"` | `\"danger\"`).\n- `data-size`: Active density (`\"sm\"` | `\"md\"`).\n\n## API Reference\n\nNotice requires explicit `tone` and `size` props with no `className` or `style` escape hatches.\n\n## Accessibility\n\nNotice sets `role=\"status\"` so assistive technologies announce inline updates politely without moving focus.\n```",
+    "baselineFixtureOutput": "### src/components/Notice.tsx\n```tsx\nexport type NoticeProps = { tone?: \"neutral\" | \"positive\" | \"danger\"; size?: \"sm\" | \"md\"; className?: string; children?: string };\nexport function Notice({ children }: NoticeProps) { return <div style={{ color: \"#ef4444\" }}>{children}</div>; }\n```\n### src/components/Notice.stories.tsx\n```tsx\nimport { Notice } from \"./Notice\";\nexport default { title: \"UI/Notice\", component: Notice };\nexport const Default = {};\n```"
   }
 ]
