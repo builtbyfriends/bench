@@ -42,12 +42,24 @@ function Choice({ name, value, options, onChange }) {
                 }, children: [_jsx(SegmentedControlIndicator, {}), options.map((option) => (_jsx(SegmentedControlItem, { value: option.value, children: option.text }, option.value)))] })] }));
 }
 const decorate = (decorators, render) => decorators.reduce((inner, decorator) => () => decorator(inner, { args: {}, parameters: {}, tags: [] }), render)();
-export function Playground({ target, props, decorators }) {
+export function Playground({ target, props, decorators, controls: includeControls, exclude, showState = true }) {
     const [values, setValues] = useState(() => ({ ...target?.args }));
     const [state, setState] = useState("rest");
     const stage = useRef(null);
     const [hasControl, setHasControl] = useState(false);
-    const controls = target ? controlsFor(props, target.args) : [];
+    const includeSet = includeControls ? new Set(includeControls) : null;
+    const excludeSet = exclude ? new Set(exclude) : null;
+    const controls = target
+        ? controlsFor(props, target.args).filter((control) => {
+            if (includeSet && !includeSet.has(control.name)) {
+                return false;
+            }
+            if (excludeSet && excludeSet.has(control.name)) {
+                return false;
+            }
+            return true;
+        })
+        : [];
     // A forced state goes on a fresh copy each time, so the copy is keyed by the state.
     useLayoutEffect(() => {
         const area = stage.current;
@@ -85,7 +97,7 @@ export function Playground({ target, props, decorators }) {
                         }
                         const controlLabel = label(control.name);
                         return (_jsxs("label", { className: "bench-control", children: [_jsx("span", { className: "bench-control-name", children: controlLabel }), _jsx(Input, { "aria-label": controlLabel, value: typeof values[control.name] === "string" ? String(values[control.name]) : "", onValueChange: (next) => set(control.name, next) })] }, control.name));
-                    }), hasControl || state !== "rest" ? (_jsx(Choice, { name: "State", value: state, options: [
+                    }), showState && (hasControl || state !== "rest") ? (_jsx(Choice, { name: "State", value: state, options: [
                             { value: "rest", text: "Rest" },
                             ...forcedStates.map(({ name, state: forced }) => ({ value: forced, text: name }))
                         ], onChange: (next) => setState(next === "rest" ? "rest" : (forcedStates.find((item) => item.state === next)?.state ?? "rest")) })) : null] })] }));

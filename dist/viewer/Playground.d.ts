@@ -18,10 +18,14 @@ type Control = {
 };
 /** The props a person can change by hand: unions of literals, booleans, numbers, and text. */
 export declare function controlsFor(props: ReadonlyArray<ComponentPropDoc>, args: Record<string, unknown>): Array<Control>;
-export declare function Playground({ target, props, decorators }: {
+export type PlaygroundProps = {
     target: PlaygroundTarget | null;
     props: ReadonlyArray<ComponentPropDoc>;
     decorators: ReadonlyArray<ViewerDecorator>;
-}): ReactElement | null;
+    controls?: ReadonlyArray<string> | undefined;
+    exclude?: ReadonlyArray<string> | undefined;
+    showState?: boolean | undefined;
+};
+export declare function Playground({ target, props, decorators, controls: includeControls, exclude, showState }: PlaygroundProps): ReactElement | null;
 export {};
 //# sourceMappingURL=Playground.d.ts.map

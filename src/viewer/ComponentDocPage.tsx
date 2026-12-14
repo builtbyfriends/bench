@@ -2,6 +2,8 @@ import {
   Component,
   createContext,
   createElement,
+  isValidElement,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -195,7 +197,16 @@ function StateRows({
   )
 }
 
-type MdxComponents = {
+export type MdxPlaygroundProps = {
+  args?: Record<string, unknown> | undefined
+  controls?: ReadonlyArray<string> | undefined
+  exclude?: ReadonlyArray<string> | undefined
+  showState?: boolean | undefined
+  children?: ReactNode
+}
+
+export type MdxComponents = {
+  Playground: (props: MdxPlaygroundProps) => ReactElement | null
   Story: (props: { id: string }) => ReactElement
   h1: (props: { children?: ReactNode }) => ReactElement
   h2: (props: { children?: ReactNode }) => ReactElement
@@ -389,6 +400,8 @@ type DocPageContextValue = {
   readonly props: ComponentEntry["props"]
   readonly decorators: ReadonlyArray<ViewerDecorator>
   readonly playgroundTarget: PlaygroundTarget | null
+  readonly hasExplicitPlayground: boolean
+  readonly registerExplicitPlayground: () => void
 }
 
 const EMPTY_DECORATORS: ReadonlyArray<ViewerDecorator> = []
@@ -414,12 +427,60 @@ function MdxExample({ children }: { children?: ReactNode }): ReactElement {
   return <Example decorators={ctx?.decorators ?? EMPTY_DECORATORS}>{children}</Example>
 }
 
+function resolveMdxPlaygroundTarget(
+  fallback: PlaygroundTarget | null,
+  args: Record<string, unknown> | undefined,
+  children: ReactNode
+): PlaygroundTarget | null {
+  if (isValidElement(children) && typeof children.type !== "string") {
+    const childProps =
+      children.props && typeof children.props === "object"
+        ? (children.props as Record<string, unknown>)
+        : {}
+    return {
+      component: children.type as ComponentType<Record<string, unknown>>,
+      args: args ? { ...childProps, ...args } : { ...childProps }
+    }
+  }
+  if (!fallback) {
+    return null
+  }
+  return args ? { component: fallback.component, args: { ...fallback.args, ...args } } : fallback
+}
+
+function MdxPlayground({
+  args,
+  controls,
+  exclude,
+  showState,
+  children
+}: MdxPlaygroundProps): ReactElement | null {
+  const ctx = useContext(DocPageContext)
+  useLayoutEffect(() => {
+    ctx?.registerExplicitPlayground()
+  }, [ctx])
+  if (!ctx) {
+    return null
+  }
+  const target = resolveMdxPlaygroundTarget(ctx.playgroundTarget, args, children)
+  return (
+    <Playground
+      target={target}
+      props={ctx.props}
+      decorators={ctx.decorators}
+      controls={controls}
+      exclude={exclude}
+      showState={showState}
+    />
+  )
+}
+
 function MdxH1({ children }: { children?: ReactNode }): ReactElement {
   const ctx = useContext(DocPageContext)
   return (
     <>
       <h1>{children}</h1>
-      {ctx ? (
+      {ctx && !ctx.hasExplicitPlayground ? (
         <Playground target={ctx.playgroundTarget} props={ctx.props} decorators={ctx.decorators} />
       ) : null}
     </>
@@ -445,6 +506,7 @@ function MdxH2({ children }: { children?: ReactNode }): ReactElement {
 }
 
 const MDX_COMPONENTS = {
+  Playground: MdxPlayground,
   Story: MdxStory,
   Do: MdxDo,
   Dont: MdxDont,
@@ -471,6 +533,10 @@ export function ComponentDocPage({
   docLoader?: DocModuleLoader | undefined
 }): ReactElement {
   const slug = componentRouteSlug(component)
+  const [explicitPlaygroundSlug, setExplicitPlaygroundSlug] = useState<string | null>(null)
+  const registerExplicitPlayground = useCallback(() => {
+    setExplicitPlaygroundSlug(slug)
+  }, [slug])
   const [docState, setDocState] = useState<
     { file: string; Content: MdxContent } | { file: string; error: string } | null
   >(null)
@@ -591,9 +657,21 @@ export function ComponentDocPage({
       states: activeStates,
       props: activeProps,
       decorators: decorators ?? EMPTY_DECORATORS,
-      playgroundTarget
+      playgroundTarget,
+      hasExplicitPlayground: explicitPlaygroundSlug === slug,
+      registerExplicitPlayground
     }
-  }, [activeComponent, slug, components, activeStates, activeProps, decorators, playgroundTarget])
+  }, [
+    activeComponent,
+    slug,
+    components,
+    activeStates,
+    activeProps,
+    decorators,
+    playgroundTarget,
+    explicitPlaygroundSlug,
+    registerExplicitPlayground
+  ])
 
   if (activePage.kind === "loading" || (docLoader && !DocContent && !docError)) {
     return (

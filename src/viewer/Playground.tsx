@@ -93,20 +93,40 @@ const decorate = (decorators: ReadonlyArray<ViewerDecorator>, render: () => Reac
     render
   )()
 
-export function Playground({
-  target,
-  props,
-  decorators
-}: {
+export type PlaygroundProps = {
   target: PlaygroundTarget | null
   props: ReadonlyArray<ComponentPropDoc>
   decorators: ReadonlyArray<ViewerDecorator>
-}): ReactElement | null {
+  controls?: ReadonlyArray<string> | undefined
+  exclude?: ReadonlyArray<string> | undefined
+  showState?: boolean | undefined
+}
+
+export function Playground({
+  target,
+  props,
+  decorators,
+  controls: includeControls,
+  exclude,
+  showState = true
+}: PlaygroundProps): ReactElement | null {
   const [values, setValues] = useState<Record<string, unknown>>(() => ({ ...target?.args }))
   const [state, setState] = useState<ForcedState | "rest">("rest")
   const stage = useRef<HTMLDivElement>(null)
   const [hasControl, setHasControl] = useState(false)
-  const controls = target ? controlsFor(props, target.args) : []
+  const includeSet = includeControls ? new Set(includeControls) : null
+  const excludeSet = exclude ? new Set(exclude) : null
+  const controls = target
+    ? controlsFor(props, target.args).filter((control) => {
+        if (includeSet && !includeSet.has(control.name)) {
+          return false
+        }
+        if (excludeSet && excludeSet.has(control.name)) {
+          return false
+        }
+        return true
+      })
+    : []
 
   // A forced state goes on a fresh copy each time, so the copy is keyed by the state.
   useLayoutEffect(() => {
@@ -206,7 +226,7 @@ export function Playground({
             </label>
           )
         })}
-        {hasControl || state !== "rest" ? (
+        {showState && (hasControl || state !== "rest") ? (
           <Choice
             name="State"
             value={state}

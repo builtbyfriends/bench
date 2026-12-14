@@ -8,7 +8,15 @@ export type SplitComponentTitle = {
     label: string;
 };
 export declare function splitComponentTitle(title: string): SplitComponentTitle;
-type MdxComponents = {
+export type MdxPlaygroundProps = {
+    args?: Record<string, unknown> | undefined;
+    controls?: ReadonlyArray<string> | undefined;
+    exclude?: ReadonlyArray<string> | undefined;
+    showState?: boolean | undefined;
+    children?: ReactNode;
+};
+export type MdxComponents = {
+    Playground: (props: MdxPlaygroundProps) => ReactElement | null;
     Story: (props: {
         id: string;
     }) => ReactElement;

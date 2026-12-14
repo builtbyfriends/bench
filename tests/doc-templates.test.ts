@@ -120,4 +120,15 @@ describe("validateComponentDoc for MDX", () => {
     const fenced = good.replace(/<Do caption[\s\S]*<\/Dont>/, '```tsx title="Do"\n<Save />\n```')
     expect(codes(doc(fenced))).toEqual(["MISSING_DO_DONT", "REPEATS_PAGE"])
   })
+
+  it("allows <Playground /> at the top of the doc and flags it below sections", () => {
+    const withTopPlayground = doc(good).replace(
+      '<Story id="components-button--overview" />',
+      "<Playground />"
+    )
+    expect(codes(withTopPlayground)).toEqual([])
+
+    const withBottomPlayground = doc(`${good}\n\n<Playground />`)
+    expect(codes(withBottomPlayground)).toEqual(["STORY_PLACEMENT"])
+  })
 })

@@ -1,5 +1,5 @@
 import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
-import { Component, createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Component, createContext, createElement, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { resolvePlaygroundTarget, resolveStoryExport } from "../csf.js";
 import { cx } from "./parts.js";
@@ -146,9 +146,35 @@ function MdxExample({ children }) {
     const ctx = useContext(DocPageContext);
     return _jsx(Example, { decorators: ctx?.decorators ?? EMPTY_DECORATORS, children: children });
 }
+function resolveMdxPlaygroundTarget(fallback, args, children) {
+    if (isValidElement(children) && typeof children.type !== "string") {
+        const childProps = children.props && typeof children.props === "object"
+            ? children.props
+            : {};
+        return {
+            component: children.type,
+            args: args ? { ...childProps, ...args } : { ...childProps }
+        };
+    }
+    if (!fallback) {
+        return null;
+    }
+    return args ? { component: fallback.component, args: { ...fallback.args, ...args } } : fallback;
+}
+function MdxPlayground({ args, controls, exclude, showState, children }) {
+    const ctx = useContext(DocPageContext);
+    useLayoutEffect(() => {
+        ctx?.registerExplicitPlayground();
+    }, [ctx]);
+    if (!ctx) {
+        return null;
+    }
+    const target = resolveMdxPlaygroundTarget(ctx.playgroundTarget, args, children);
+    return (_jsx(Playground, { target: target, props: ctx.props, decorators: ctx.decorators, controls: controls, exclude: exclude, showState: showState }));
+}
 function MdxH1({ children }) {
     const ctx = useContext(DocPageContext);
-    return (_jsxs(_Fragment, { children: [_jsx("h1", { children: children }), ctx ? (_jsx(Playground, { target: ctx.playgroundTarget, props: ctx.props, decorators: ctx.decorators })) : null] }));
+    return (_jsxs(_Fragment, { children: [_jsx("h1", { children: children }), ctx && !ctx.hasExplicitPlayground ? (_jsx(Playground, { target: ctx.playgroundTarget, props: ctx.props, decorators: ctx.decorators })) : null] }));
 }
 function MdxH2({ children }) {
     const ctx = useContext(DocPageContext);
@@ -158,6 +184,7 @@ function MdxH2({ children }) {
     return _jsx("h2", { children: children });
 }
 const MDX_COMPONENTS = {
+    Playground: MdxPlayground,
     Story: MdxStory,
     Do: MdxDo,
     Dont: MdxDont,
@@ -167,6 +194,10 @@ const MDX_COMPONENTS = {
 };
 export function ComponentDocPage({ component, components = EMPTY_COMPONENTS, storyLoader, decorators, theme, packageName, docLoader }) {
     const slug = componentRouteSlug(component);
+    const [explicitPlaygroundSlug, setExplicitPlaygroundSlug] = useState(null);
+    const registerExplicitPlayground = useCallback(() => {
+        setExplicitPlaygroundSlug(slug);
+    }, [slug]);
     const [docState, setDocState] = useState(null);
     useEffect(() => {
         let active = true;
@@ -272,9 +303,21 @@ export function ComponentDocPage({ component, components = EMPTY_COMPONENTS, sto
             states: activeStates,
             props: activeProps,
             decorators: decorators ?? EMPTY_DECORATORS,
-            playgroundTarget
+            playgroundTarget,
+            hasExplicitPlayground: explicitPlaygroundSlug === slug,
+            registerExplicitPlayground
         };
-    }, [activeComponent, slug, components, activeStates, activeProps, decorators, playgroundTarget]);
+    }, [
+        activeComponent,
+        slug,
+        components,
+        activeStates,
+        activeProps,
+        decorators,
+        playgroundTarget,
+        explicitPlaygroundSlug,
+        registerExplicitPlayground
+    ]);
     if (activePage.kind === "loading" || (docLoader && !DocContent && !docError)) {
         return (_jsx("div", { "data-bench-loading": "true", "data-bench-chrome": "", className: "bench-doc bench-status", children: _jsx("span", { className: "bench-muted", children: "Loading\u2026" }) }));
     }

@@ -116,9 +116,12 @@ export function renderComponentDocTemplate(options: TemplateOptions): string {
     )
   }
 
-  lines.push(`# ${options.name}`, "")
   if (format === "mdx") {
     lines.push(`import { ${importParts} } from "${importSpecifier}";`, "")
+  }
+  lines.push(`# ${options.name}`, "")
+  if (format === "mdx") {
+    lines.push("<Playground />", "")
   }
   lines.push(
     "## Purpose",
@@ -374,8 +377,8 @@ function checkMdxStructure(file: string, content: string, issues: Array<DocValid
     const extras: Array<string> = []
     const visit = (node: Node): void => {
       const isJsx = node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement"
-      // A Do or Dont holds live JSX of the component, so anything inside one is allowed.
-      if (isJsx && (node.name === "Do" || node.name === "Dont")) {
+      // Do, Dont, and Playground hold live JSX of the component, so anything inside one is allowed.
+      if (isJsx && (node.name === "Do" || node.name === "Dont" || node.name === "Playground")) {
         return
       }
       const isImport =
@@ -399,7 +402,7 @@ function checkMdxStructure(file: string, content: string, issues: Array<DocValid
       issues.push({
         file,
         code: "MDX_EXTRA_MARKUP",
-        message: `The doc adds its own markup or code: ${extra}. A doc is Markdown, imports, <Story> embeds and <Do>/<Dont> examples only.`,
+        message: `The doc adds its own markup or code: ${extra}. A doc is Markdown, imports, <Playground>, <Story> embeds and <Do>/<Dont> examples only.`,
         fix: 'Write it as Markdown under the template\'s sections, and show stories with <Story id="..." />.'
       })
     }
@@ -428,6 +431,17 @@ function checkStoryEmbeds(file: string, content: string, issues: Array<DocValida
         code: "STORY_PLACEMENT",
         message: `<Story id="${match[1]}" /> comes after the first section. The component leads the page.`,
         fix: "Move every <Story> to right under the `# Title`, before `## Purpose`, or drop it: bench leads the page with the live component and its stories."
+      })
+    }
+  }
+  const playgrounds = [...content.matchAll(/<Playground(?:\s|\/|>)/g)]
+  for (const match of playgrounds) {
+    if (firstSection !== -1 && (match.index ?? 0) > firstSection) {
+      issues.push({
+        file,
+        code: "STORY_PLACEMENT",
+        message: "<Playground> comes after the first section. The props playground belongs at the top of the doc.",
+        fix: "Move <Playground /> right under the `# Title`, before `## Purpose`."
       })
     }
   }

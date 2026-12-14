@@ -35,9 +35,12 @@ export function renderComponentDocTemplate(options) {
     if (format === "mdx") {
         lines.push("---", `title: ${JSON.stringify(title)}`, `component: ${JSON.stringify(options.name)}`, `import: ${JSON.stringify(importSpecifier)}`, "---", "");
     }
-    lines.push(`# ${options.name}`, "");
     if (format === "mdx") {
         lines.push(`import { ${importParts} } from "${importSpecifier}";`, "");
+    }
+    lines.push(`# ${options.name}`, "");
+    if (format === "mdx") {
+        lines.push("<Playground />", "");
     }
     lines.push("## Purpose", "", `TODO: Write 1–2 direct sentences stating what ${options.name} does and the user problem it solves.`, "", "## When Not to Use", "", `TODO: Name the specific alternative component(s) to use instead of ${options.name} and why.`, "", "## Composition", "", `TODO: Say how ${options.name}'s parts go together and what changes them. Bench draws the parts and their sizes above this text, so don't list them.`, "", "## Do / Don't", "", `<Do caption="TODO: the right way to use ${options.name}.">`, `  <${options.name} />`, "</Do>", "", `<Dont caption="TODO: a real mistake people make with ${options.name}.">`, `  <${options.name} />`, "</Dont>", "", "## Accessibility", "", `TODO: Document required accessible name, keyboard keys, focus behavior, and ARIA state for ${options.name}.`, "");
     if (format !== "mdx") {
@@ -214,8 +217,8 @@ function checkMdxStructure(file, content, issues) {
         const extras = [];
         const visit = (node) => {
             const isJsx = node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement";
-            // A Do or Dont holds live JSX of the component, so anything inside one is allowed.
-            if (isJsx && (node.name === "Do" || node.name === "Dont")) {
+            // Do, Dont, and Playground hold live JSX of the component, so anything inside one is allowed.
+            if (isJsx && (node.name === "Do" || node.name === "Dont" || node.name === "Playground")) {
                 return;
             }
             const isImport = node.type === "mdxjsEsm" &&
@@ -234,7 +237,7 @@ function checkMdxStructure(file, content, issues) {
             issues.push({
                 file,
                 code: "MDX_EXTRA_MARKUP",
-                message: `The doc adds its own markup or code: ${extra}. A doc is Markdown, imports, <Story> embeds and <Do>/<Dont> examples only.`,
+                message: `The doc adds its own markup or code: ${extra}. A doc is Markdown, imports, <Playground>, <Story> embeds and <Do>/<Dont> examples only.`,
                 fix: 'Write it as Markdown under the template\'s sections, and show stories with <Story id="..." />.'
             });
         }
@@ -264,6 +267,17 @@ function checkStoryEmbeds(file, content, issues) {
                 code: "STORY_PLACEMENT",
                 message: `<Story id="${match[1]}" /> comes after the first section. The component leads the page.`,
                 fix: "Move every <Story> to right under the `# Title`, before `## Purpose`, or drop it: bench leads the page with the live component and its stories."
+            });
+        }
+    }
+    const playgrounds = [...content.matchAll(/<Playground(?:\s|\/|>)/g)];
+    for (const match of playgrounds) {
+        if (firstSection !== -1 && (match.index ?? 0) > firstSection) {
+            issues.push({
+                file,
+                code: "STORY_PLACEMENT",
+                message: "<Playground> comes after the first section. The props playground belongs at the top of the doc.",
+                fix: "Move <Playground /> right under the `# Title`, before `## Purpose`."
             });
         }
     }
