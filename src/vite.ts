@@ -69,8 +69,12 @@ function generateVirtualEntryModule(options: {
   packageName?: string | undefined
   defaultLayout?: StoryLayout | undefined
 }): string {
-  const setupImport = options.setupFile
-    ? `import * as benchSetup from ${JSON.stringify(options.setupFile.replaceAll("\\", "/"))};`
+  const setupLoader = options.setupFile
+    ? [
+        `const pathname = window.location.pathname;`,
+        `const needsSetup = pathname.startsWith("/story/") || pathname.startsWith("/component/") || pathname.startsWith("/page/");`,
+        `const benchSetup = needsSetup ? await import(${JSON.stringify(options.setupFile.replaceAll("\\", "/"))}) : {};`
+      ].join("\n")
     : `const benchSetup = {};`
 
   return [
@@ -78,7 +82,7 @@ function generateVirtualEntryModule(options: {
     `import { createRoot } from "react-dom/client";`,
     `import { ViewerApp } from ${JSON.stringify(VIEWER_INDEX_PATH)};`,
     `import { docLoaders, manifest, storyLoaders, viewerTitle } from ${JSON.stringify(VIRTUAL_REGISTRY_ID)};`,
-    setupImport,
+    setupLoader,
     `const root = document.getElementById("root");`,
     `if (root) {`,
     `  createRoot(root).render(`,
