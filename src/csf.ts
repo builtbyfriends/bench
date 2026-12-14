@@ -498,24 +498,45 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
 }
 
-function firstStoryArgs(mod: Record<string, StoryModuleValue>): Record<string, unknown> {
+type RawRenderFn = (args: Record<string, unknown>, context: StoryContext<Record<string, unknown>>) => ReactElement
+
+type PreferredStoryInfo = {
+  args: Record<string, unknown>
+  render?: RawRenderFn | undefined
+  title?: string | undefined
+  name?: string | undefined
+  parameters?: Record<string, unknown> | undefined
+  tags?: ReadonlyArray<string> | undefined
+}
+
+function firstStoryInfo(mod: Record<string, StoryModuleValue>): PreferredStoryInfo {
   const entries = Object.entries(mod).filter(([key]) => key !== "default")
   const preferred =
     entries.find(([key]) => /^(?:default|overview)$/i.test(key)) ?? entries[0]
   if (!preferred) {
-    return {}
+    return { args: {} }
   }
-  const value: unknown = preferred[1]
+  const [exportName, rawValue] = preferred
+  const value: unknown = rawValue
   if (isPlainRecord(value)) {
     const composed = value.composed
-    if (isPlainRecord(composed) && isPlainRecord(composed.args)) {
-      return { ...composed.args }
+    if (isPlainRecord(composed)) {
+      return {
+        args: isPlainRecord(composed.args) ? { ...composed.args } : {},
+        render: typeof composed.render === "function" ? (composed.render as RawRenderFn) : undefined,
+        title: typeof composed.title === "string" ? composed.title : undefined,
+        name: typeof composed.name === "string" ? composed.name : exportName,
+        parameters: isPlainRecord(composed.parameters) ? composed.parameters : undefined,
+        tags: Array.isArray(composed.tags) ? (composed.tags as ReadonlyArray<string>) : undefined
+      }
     }
-    if (isPlainRecord(value.args)) {
-      return { ...value.args }
+    return {
+      args: isPlainRecord(value.args) ? { ...value.args } : {},
+      render: typeof value.render === "function" ? (value.render as RawRenderFn) : undefined,
+      name: typeof value.name === "string" ? value.name : exportName
     }
   }
-  return {}
+  return { args: {} }
 }
 
 /** The component a story file's meta names, with the meta/default-story args as its starting props, for bench's live playground. */
@@ -531,9 +552,29 @@ export function resolvePlaygroundTarget(mod: Record<string, StoryModuleValue>): 
     return null
   }
   const metaArgs = isPlainRecord(meta.args) ? meta.args : {}
-  const storyArgs = firstStoryArgs(mod)
+  const story = firstStoryInfo(mod)
+  const mergedArgs = { ...metaArgs, ...story.args }
+  const renderFn =
+    story.render ??
+    (typeof meta.render === "function" ? (meta.render as RawRenderFn) : undefined)
+
+  // When a story supplies a custom `render(args)` (e.g. wrapping children/icons/slots for compound blocks),
+  // use it so Playground renders a real preview and live prop controls still flow through `args`.
+  if (renderFn && (renderFn.length >= 1 || mergedArgs.children === undefined)) {
+    const title = story.title ?? (typeof meta.title === "string" ? meta.title : "")
+    const name = story.name ?? "Default"
+    const parameters = story.parameters ?? {}
+    const tags = story.tags ?? []
+    const RenderWrapper: ComponentType<Record<string, unknown>> = (liveArgs) =>
+      renderFn(liveArgs, { args: liveArgs, parameters, title, name, tags })
+    return {
+      component: RenderWrapper,
+      args: mergedArgs
+    }
+  }
+
   return {
     component: component as ComponentType<Record<string, unknown>>,
-    args: { ...metaArgs, ...storyArgs }
+    args: mergedArgs
   }
 }

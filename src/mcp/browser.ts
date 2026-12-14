@@ -40,6 +40,35 @@ export type StoryLayoutMetrics = {
   overflowY: boolean
 }
 
+export type RenderComponentPageOptions = {
+  viewerUrl: string
+  slug: string
+  theme: "light" | "dark"
+  width?: number | undefined
+  height?: number | undefined
+  scale?: number | undefined
+  format?: ScreenshotFormat | undefined
+  quality?: number | undefined
+  fullPage?: boolean | undefined
+  includeScreenshot?: boolean | undefined
+}
+
+export type RenderComponentPageResult = {
+  slug: string
+  theme: "light" | "dark"
+  url: string
+  ok: boolean
+  playgroundEmpty: boolean
+  emptyNotices: ReadonlyArray<string>
+  errorAlerts: ReadonlyArray<string>
+  consoleErrors: ReadonlyArray<string>
+  pageErrors: ReadonlyArray<string>
+  metrics: StoryLayoutMetrics
+  screenshotBase64?: string
+  screenshotFormat?: ScreenshotFormat
+  screenshotMimeType?: string
+}
+
 export type RenderStoryResult = {
   storyId: string
   theme: "light" | "dark"
@@ -254,13 +283,17 @@ export class ViewerBrowserPool {
       reused.pageErrors.length = 0
       if (reused.currentStoryId !== options.storyId) {
         reused.currentStoryId = options.storyId
-        await reused.page.evaluate(
-          ({ storyId, theme }) => {
-            window.__BENCH_STATE__ = { status: "loading", storyId }
-            window.postMessage({ type: "bench:select-story", storyId, theme }, window.location.origin)
-          },
-          { storyId: options.storyId, theme: options.theme }
-        )
+        if (options.storyId.startsWith("component:")) {
+          await reused.page.goto(url, { waitUntil: "domcontentloaded", timeout: 20_000 })
+        } else {
+          await reused.page.evaluate(
+            ({ storyId, theme }) => {
+              window.__BENCH_STATE__ = { status: "loading", storyId }
+              window.postMessage({ type: "bench:select-story", storyId, theme }, window.location.origin)
+            },
+            { storyId: options.storyId, theme: options.theme }
+          )
+        }
       }
       return reused
     }
@@ -463,6 +496,122 @@ export class ViewerBrowserPool {
             }))
           }))
         })
+      }
+
+      healthy = true
+      return result
+    } finally {
+      if (healthy) {
+        this.releaseWarmPage(poolKey, warm)
+      } else {
+        await warm.context.close().catch(() => {})
+      }
+    }
+  }
+
+  /**
+   * Render the exact user-facing `/component/<slug>` doc page (including top `<Playground />`,
+   * MDX content, `<Story />` embeds, and error boundaries) so agent diagnostics match what the user sees.
+   */
+  async renderComponentPage(options: RenderComponentPageOptions): Promise<RenderComponentPageResult> {
+    const width = options.width ?? 1280
+    const height = options.height ?? 900
+    const scale = options.scale ?? 2
+    const format: ScreenshotFormat = options.format ?? "png"
+    const quality = options.quality ?? 90
+    const base = options.viewerUrl.replace(/\/+$/, "")
+    const url = `${base}/component/${encodeURIComponent(options.slug)}?theme=${options.theme}`
+    const poolKey = `${base}|comp|${width}x${height}@${scale}|${options.theme}`
+
+    const warm = await this.acquireWarmPage(base, poolKey, url, {
+      width,
+      height,
+      scale,
+      theme: options.theme,
+      storyId: `component:${options.slug}`
+    })
+    const { page, consoleErrors, pageErrors } = warm
+    let healthy = false
+
+    try {
+      await page.waitForFunction(
+        (targetSlug) => {
+          if (document.querySelector('[data-bench-loading="true"]')) return false
+          return Boolean(
+            document.querySelector(
+              `[data-bench-component-page="${targetSlug}"], [data-bench-example-page="${targetSlug}"], .bench-error`
+            )
+          )
+        },
+        options.slug,
+        { timeout: 15_000 }
+      )
+
+      // Allow fonts + Playground empty-render ResizeObserver/rAF measurement to settle.
+      await page.evaluate(
+        () =>
+          document.fonts.ready.then(
+            () =>
+              new Promise<void>((resolveFrame) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => resolveFrame()))
+              )
+          )
+      )
+
+      const inspection = await page.evaluate(
+        ({ vw, vh }) => {
+          const doc = document.documentElement
+          const emptyNotices = [...document.querySelectorAll('[data-bench-empty-render="true"]')]
+            .map((el) => el.textContent?.trim() ?? "Nothing visible rendered")
+            .filter(Boolean)
+          const errorAlerts = [...document.querySelectorAll('.bench-error, [role="alert"].bench-error')]
+            .map((el) => el.textContent?.trim() ?? "Component page error")
+            .filter(Boolean)
+          return {
+            emptyNotices,
+            errorAlerts,
+            metrics: {
+              viewportWidth: vw,
+              viewportHeight: vh,
+              scrollWidth: doc.scrollWidth,
+              scrollHeight: doc.scrollHeight,
+              overflowX: doc.scrollWidth > vw,
+              overflowY: doc.scrollHeight > vh
+            }
+          }
+        },
+        { vw: width, vh: height }
+      )
+
+      const snapshotConsoleErrors = [...consoleErrors]
+      const snapshotPageErrors = [...pageErrors]
+      const playgroundEmpty = inspection.emptyNotices.length > 0
+      const ok =
+        !playgroundEmpty &&
+        inspection.errorAlerts.length === 0 &&
+        snapshotConsoleErrors.length === 0 &&
+        snapshotPageErrors.length === 0 &&
+        !inspection.metrics.overflowX
+
+      const result: RenderComponentPageResult = {
+        slug: options.slug,
+        theme: options.theme,
+        url,
+        ok,
+        playgroundEmpty,
+        emptyNotices: inspection.emptyNotices,
+        errorAlerts: inspection.errorAlerts,
+        consoleErrors: snapshotConsoleErrors,
+        pageErrors: snapshotPageErrors,
+        metrics: inspection.metrics
+      }
+
+      if (options.includeScreenshot) {
+        const rawPng = await page.screenshot({ type: "png", fullPage: options.fullPage ?? false })
+        const encoded = await encodeScreenshotBuffer(rawPng, format, quality)
+        result.screenshotBase64 = encoded.toString("base64")
+        result.screenshotFormat = format
+        result.screenshotMimeType = screenshotMimeTypeFor(format)
       }
 
       healthy = true

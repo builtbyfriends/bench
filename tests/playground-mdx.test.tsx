@@ -174,4 +174,54 @@ describe("MDX <Playground /> component", () => {
     expect(container.querySelector(".bench-doc-header")).toBeNull()
     expect(container.querySelector("[data-bench-example-page]")).not.toBeNull()
   })
+
+  it("uses the first story's render(args) in Playground so children-wrapping blocks like Switcher render visibly and respond to controls", async () => {
+    function Switcher({ kind, children }: { kind: "workspace" | "account"; children?: unknown }) {
+      return createElement("button", { type: "button", "data-kind": kind }, children as never)
+    }
+    const switcherComponent: ComponentEntry = {
+      name: "Switcher",
+      title: "Blocks/Switcher",
+      storyFile: "blocks/Switcher.stories.tsx",
+      props: [{ name: "kind", type: '"workspace" | "account"', required: true }],
+      stories: [
+        {
+          id: "blocks-switcher--workspace",
+          exportName: "Workspace",
+          name: "Workspace",
+          title: "Blocks/Switcher",
+          filePath: "blocks/Switcher.stories.tsx",
+          line: 1,
+          tags: []
+        }
+      ]
+    }
+    const MdxDoc = ({ components }: { components?: MdxComponents }) => {
+      const H1 = components?.h1 ?? "h1"
+      const Playground = components?.Playground
+      return createElement("div", null, createElement(H1, null, "Switcher"), Playground ? createElement(Playground) : null)
+    }
+    const storyModule: Record<string, StoryModuleValue> = {
+      default: { title: "Blocks/Switcher", component: Switcher as never, args: { kind: "workspace" } as never },
+      Workspace: {
+        args: { kind: "workspace" },
+        render: (args: Record<string, unknown>) =>
+          createElement(Switcher, { kind: (args.kind as "workspace" | "account") ?? "workspace" }, "Acme Studio")
+      } as unknown as StoryModuleValue
+    }
+
+    render(
+      <ComponentDocPage
+        component={switcherComponent}
+        storyLoader={async () => storyModule}
+        docLoader={async () => ({ default: MdxDoc })}
+        theme="light"
+      />
+    )
+
+    const btn = await screen.findByRole("button", { name: "Acme Studio" })
+    expect(btn.getAttribute("data-kind")).toBe("workspace")
+    fireEvent.click(screen.getByRole("radio", { name: "account" }))
+    expect(screen.getByRole("button", { name: "Acme Studio" }).getAttribute("data-kind")).toBe("account")
+  })
 })

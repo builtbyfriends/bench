@@ -88,6 +88,7 @@ describe("component-viewer MCP server", () => {
         "get_composition_palette",
         "inspect_story",
         "list_components",
+        "render_component_page",
         "render_story",
         "run_script",
         "search_components",

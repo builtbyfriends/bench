@@ -385,6 +385,11 @@
     border-block-end: 1px solid var(--bench-border);
   }
 
+  .bench-doc-header > *,
+  .bench-doc-body > * {
+    min-width: 0;
+  }
+
   .bench-eyebrow-row {
     display: flex;
     align-items: center;
@@ -492,6 +497,7 @@
   }
 
   .bench-row-stage {
+    box-sizing: border-box;
     display: block;
     width: 100%;
     min-width: 0;
@@ -688,7 +694,13 @@
     min-width: 0;
   }
 
+  .bench-embed-wide .bench-embed-stage {
+    margin-inline: 0;
+    max-width: 100%;
+  }
+
   .bench-embed-stage {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     min-block-size: 40px;

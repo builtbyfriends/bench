@@ -241,6 +241,27 @@ export function createBenchCodeModeRuntime(ctx: BenchCodeModeContext) {
             }
           },
           { type: "async" }
+        ),
+
+        renderComponentPage: Host.fn(
+          async ([slug, opts]) => {
+            if (typeof slug !== "string" || !slug.trim()) {
+              throw new Error("renderComponentPage(slug, opts?) requires a component slug string")
+            }
+            const rec = asRecord(opts)
+            const viewerUrl = await getViewerUrl()
+            const res = await pool.renderComponentPage({
+              viewerUrl,
+              slug,
+              theme: rec["theme"] === "dark" ? "dark" : "light",
+              width: typeof rec["width"] === "number" ? rec["width"] : undefined,
+              height: typeof rec["height"] === "number" ? rec["height"] : undefined,
+              includeScreenshot: false
+            })
+            const { screenshotBase64: _ignored, ...summary } = res
+            return summary
+          },
+          { type: "async" }
         )
       }
     })

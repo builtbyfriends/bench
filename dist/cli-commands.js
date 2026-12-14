@@ -601,6 +601,40 @@ async function runRender(pool, viewerUrl, storyId, outDir, args) {
     const scale = parsePositiveNumber(readFlag(args, "scale"), 2);
     const quality = parsePositiveNumber(readFlag(args, "quality"), 90);
     const ext = screenshotExtensionFor(format);
+    const componentSlug = readFlag(args, "component") ?? (!storyId.includes("--") ? storyId : undefined);
+    if (componentSlug) {
+        const fullPage = hasFlag(args, "--full-page");
+        const savedFiles = [];
+        const pageResults = [];
+        for (const theme of themes) {
+            const res = await pool.renderComponentPage({
+                viewerUrl,
+                slug: componentSlug,
+                theme,
+                scale,
+                format,
+                quality,
+                fullPage,
+                includeScreenshot: true
+            });
+            if (res.screenshotBase64) {
+                const file = resolve(outDir, `${componentSlug}.${theme}.${ext}`);
+                writeFileSync(file, Buffer.from(res.screenshotBase64, "base64"));
+                savedFiles.push(file);
+            }
+            const { screenshotBase64: _ignored, ...rest } = res;
+            pageResults.push(rest);
+        }
+        return okJson({
+            component: componentSlug,
+            format,
+            quality,
+            scale,
+            fullPage,
+            savedFiles,
+            results: pageResults
+        });
+    }
     const results = [];
     const savedFiles = [];
     for (const theme of themes) {
@@ -670,9 +704,11 @@ function collectRenderReasons(label, item, blockingA11y) {
 export function formatVerifyBatchPlain(summary, responsive) {
     const scope = summary.all ? "all" : "changed";
     const suffix = responsive ? " --responsive" : "";
-    const status = summary.failed === 0 ? "PASSED" : "FAILED";
+    const docFailures = summary.docPageFailures ?? [];
+    const totalFailed = summary.failed + docFailures.length;
+    const status = totalFailed === 0 ? "PASSED" : "FAILED";
     const lines = [
-        `Verify (${scope}${suffix}): ${status} (${summary.passed}/${summary.verified} passed, ${summary.failed} failed${summary.notRendering > 0 ? `, ${summary.notRendering} not rendering` : ""})`
+        `Verify (${scope}${suffix}): ${status} (${summary.passed}/${summary.verified} passed, ${summary.failed} failed${summary.notRendering > 0 ? `, ${summary.notRendering} not rendering` : ""}${docFailures.length > 0 ? `, ${docFailures.length} doc page(s) failing` : ""})`
     ];
     if (summary.failures.length > 0) {
         const notRenderingItems = summary.failures.filter((item) => !item.rendered);
@@ -693,6 +729,15 @@ export function formatVerifyBatchPlain(summary, responsive) {
                 for (const reason of item.reasons ?? []) {
                     lines.push(`      - ${reason}`);
                 }
+            }
+        }
+    }
+    if (docFailures.length > 0) {
+        lines.push("", "Component doc pages failing (what the user sees at /component/<slug>):");
+        for (const item of docFailures) {
+            lines.push(`  ✗ ${item.slug} (/component/${item.slug})${item.playgroundEmpty ? " (PLAYGROUND BLANK)" : ""}`);
+            for (const reason of item.reasons) {
+                lines.push(`      - ${reason}`);
             }
         }
     }
@@ -803,7 +848,8 @@ async function handleBrowserCommand(command, rootDir, args) {
     const verifyChanged = command === "verify" && hasFlag(args, "--changed");
     const responsive = hasFlag(args, "--responsive");
     const storyId = firstPositional(args);
-    if (!verifyAll && !verifyChanged && !storyId) {
+    const componentFlag = command === "render" ? readFlag(args, "component") : undefined;
+    if (!verifyAll && !verifyChanged && !storyId && !componentFlag) {
         return failJson({
             code: "MISSING_ARGUMENT",
             message: `Missing <storyId> for ${command}.`,
@@ -876,6 +922,43 @@ async function handleBrowserCommand(command, rootDir, args) {
                 const { item } = await runVerifyDetail(pool, viewerUrl, story.id, outDir, responsive);
                 return item;
             });
+            // Also verify the actual user-facing `/component/<slug>` doc page (including top <Playground />)
+            // so blank Playgrounds or MDX errors are caught in the same run.
+            const componentSlugs = [
+                ...new Set(stories
+                    .map((story) => story.id.split("--")[0] ?? "")
+                    .filter((slug) => Boolean(slug) && !slug.startsWith("examples-")))
+            ];
+            const docPageResults = await mapConcurrent(componentSlugs, 2, async (slug) => {
+                const res = await pool.renderComponentPage({
+                    viewerUrl,
+                    slug,
+                    theme: "light",
+                    width: 1280,
+                    height: 900,
+                    includeScreenshot: false
+                });
+                if (res.ok)
+                    return null;
+                const reasons = [];
+                for (const notice of res.emptyNotices)
+                    reasons.push(`playground blank: ${notice}`);
+                for (const alert of res.errorAlerts)
+                    reasons.push(`doc page error: ${alert}`);
+                for (const err of res.pageErrors)
+                    reasons.push(`page error: ${err}`);
+                for (const err of res.consoleErrors)
+                    reasons.push(`console error: ${err}`);
+                if (res.metrics.overflowX) {
+                    reasons.push(`overflow: doc page scrollWidth ${res.metrics.scrollWidth}px > ${res.metrics.viewportWidth}px`);
+                }
+                return {
+                    slug,
+                    playgroundEmpty: res.playgroundEmpty,
+                    reasons
+                };
+            });
+            const docPageFailures = docPageResults.filter((item) => item !== null);
             const failures = results.filter((item) => !item.passed);
             const notRendering = failures.filter((item) => !item.rendered).length;
             const summary = {
@@ -887,18 +970,21 @@ async function handleBrowserCommand(command, rootDir, args) {
                 failed: failures.length,
                 notRendering,
                 results,
-                failures
+                failures,
+                docPagesChecked: componentSlugs.length,
+                docPageFailures
             };
+            const allPassed = failures.length === 0 && docPageFailures.length === 0;
             if (hasFlag(args, "--plain")) {
                 return {
-                    exitCode: failures.length === 0 ? 0 : 1,
+                    exitCode: allPassed ? 0 : 1,
                     stdout: formatVerifyBatchPlain(summary, responsive),
                     stderr: ""
                 };
             }
             return {
-                exitCode: failures.length === 0 ? 0 : 1,
-                stdout: `${JSON.stringify({ ok: failures.length === 0, data: summary }, null, 2)}\n`,
+                exitCode: allPassed ? 0 : 1,
+                stdout: `${JSON.stringify({ ok: allPassed, data: summary }, null, 2)}\n`,
                 stderr: ""
             };
         }

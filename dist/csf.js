@@ -231,23 +231,33 @@ export function resolveStoryExport(mod, exportName, globalDecorators = []) {
 function isPlainRecord(value) {
     return typeof value === "object" && value !== null;
 }
-function firstStoryArgs(mod) {
+function firstStoryInfo(mod) {
     const entries = Object.entries(mod).filter(([key]) => key !== "default");
     const preferred = entries.find(([key]) => /^(?:default|overview)$/i.test(key)) ?? entries[0];
     if (!preferred) {
-        return {};
+        return { args: {} };
     }
-    const value = preferred[1];
+    const [exportName, rawValue] = preferred;
+    const value = rawValue;
     if (isPlainRecord(value)) {
         const composed = value.composed;
-        if (isPlainRecord(composed) && isPlainRecord(composed.args)) {
-            return { ...composed.args };
+        if (isPlainRecord(composed)) {
+            return {
+                args: isPlainRecord(composed.args) ? { ...composed.args } : {},
+                render: typeof composed.render === "function" ? composed.render : undefined,
+                title: typeof composed.title === "string" ? composed.title : undefined,
+                name: typeof composed.name === "string" ? composed.name : exportName,
+                parameters: isPlainRecord(composed.parameters) ? composed.parameters : undefined,
+                tags: Array.isArray(composed.tags) ? composed.tags : undefined
+            };
         }
-        if (isPlainRecord(value.args)) {
-            return { ...value.args };
-        }
+        return {
+            args: isPlainRecord(value.args) ? { ...value.args } : {},
+            render: typeof value.render === "function" ? value.render : undefined,
+            name: typeof value.name === "string" ? value.name : exportName
+        };
     }
-    return {};
+    return { args: {} };
 }
 /** The component a story file's meta names, with the meta/default-story args as its starting props, for bench's live playground. */
 export function resolvePlaygroundTarget(mod) {
@@ -261,10 +271,26 @@ export function resolvePlaygroundTarget(mod) {
         return null;
     }
     const metaArgs = isPlainRecord(meta.args) ? meta.args : {};
-    const storyArgs = firstStoryArgs(mod);
+    const story = firstStoryInfo(mod);
+    const mergedArgs = { ...metaArgs, ...story.args };
+    const renderFn = story.render ??
+        (typeof meta.render === "function" ? meta.render : undefined);
+    // When a story supplies a custom `render(args)` (e.g. wrapping children/icons/slots for compound blocks),
+    // use it so Playground renders a real preview and live prop controls still flow through `args`.
+    if (renderFn && (renderFn.length >= 1 || mergedArgs.children === undefined)) {
+        const title = story.title ?? (typeof meta.title === "string" ? meta.title : "");
+        const name = story.name ?? "Default";
+        const parameters = story.parameters ?? {};
+        const tags = story.tags ?? [];
+        const RenderWrapper = (liveArgs) => renderFn(liveArgs, { args: liveArgs, parameters, title, name, tags });
+        return {
+            component: RenderWrapper,
+            args: mergedArgs
+        };
+    }
     return {
         component: component,
-        args: { ...metaArgs, ...storyArgs }
+        args: mergedArgs
     };
 }
 //# sourceMappingURL=csf.js.map

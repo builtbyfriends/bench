@@ -34,6 +34,33 @@ export type StoryLayoutMetrics = {
     overflowX: boolean;
     overflowY: boolean;
 };
+export type RenderComponentPageOptions = {
+    viewerUrl: string;
+    slug: string;
+    theme: "light" | "dark";
+    width?: number | undefined;
+    height?: number | undefined;
+    scale?: number | undefined;
+    format?: ScreenshotFormat | undefined;
+    quality?: number | undefined;
+    fullPage?: boolean | undefined;
+    includeScreenshot?: boolean | undefined;
+};
+export type RenderComponentPageResult = {
+    slug: string;
+    theme: "light" | "dark";
+    url: string;
+    ok: boolean;
+    playgroundEmpty: boolean;
+    emptyNotices: ReadonlyArray<string>;
+    errorAlerts: ReadonlyArray<string>;
+    consoleErrors: ReadonlyArray<string>;
+    pageErrors: ReadonlyArray<string>;
+    metrics: StoryLayoutMetrics;
+    screenshotBase64?: string;
+    screenshotFormat?: ScreenshotFormat;
+    screenshotMimeType?: string;
+};
 export type RenderStoryResult = {
     storyId: string;
     theme: "light" | "dark";
@@ -83,6 +110,11 @@ export declare class ViewerBrowserPool {
     private acquireWarmPage;
     private releaseWarmPage;
     renderStory(options: RenderStoryOptions): Promise<RenderStoryResult>;
+    /**
+     * Render the exact user-facing `/component/<slug>` doc page (including top `<Playground />`,
+     * MDX content, `<Story />` embeds, and error boundaries) so agent diagnostics match what the user sees.
+     */
+    renderComponentPage(options: RenderComponentPageOptions): Promise<RenderComponentPageResult>;
     close(): Promise<void>;
 }
 //# sourceMappingURL=browser.d.ts.map

@@ -390,6 +390,41 @@ function registerBrowserTools(server, pool, getViewerUrl) {
         }
         return { isError: !passed, content };
     });
+    server.registerTool("render_component_page", {
+        title: "Render and verify a component doc page (/component/<slug>)",
+        description: "Render the exact user-facing component doc page (including top <Playground />, MDX content, and embedded stories) in headless Chromium. Catches blank Playgrounds, MDX errors, console/page errors, and horizontal overflow, and optionally returns a screenshot.",
+        inputSchema: {
+            slug: z.string(),
+            theme: z.enum(["light", "dark"]).optional(),
+            width: z.number().int().positive().optional(),
+            height: z.number().int().positive().optional(),
+            fullPage: z.boolean().optional(),
+            includeScreenshot: z.boolean().optional()
+        }
+    }, async ({ slug, theme, width, height, fullPage, includeScreenshot }) => {
+        const viewerUrl = await getViewerUrl();
+        const res = await pool.renderComponentPage({
+            viewerUrl,
+            slug,
+            theme: theme ?? "light",
+            width,
+            height,
+            fullPage,
+            includeScreenshot: includeScreenshot !== false
+        });
+        const { screenshotBase64, screenshotMimeType, ...summary } = res;
+        const content = [
+            { type: "text", text: JSON.stringify(summary, null, 2) }
+        ];
+        if (screenshotBase64) {
+            content.push({
+                type: "image",
+                data: screenshotBase64,
+                mimeType: screenshotMimeType ?? "image/png"
+            });
+        }
+        return { isError: !res.ok, content };
+    });
 }
 export function createComponentViewerMcpServer(options) {
     const rootDir = resolve(options.rootDir);
