@@ -245,4 +245,97 @@ describe("Composition graph, similarity engine, palette, and closed-world valida
     expect(analysis.execution).toBe("offline")
     expect(analysis.similarity.candidatePairs.length).toBeGreaterThan(0)
   })
+
+  it("avoids false positives on boolean callbacks, multi-export files, Primitives dsCoverage, and slotted Components", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bench-fp-"))
+    tempDirs.push(dir)
+    mkdirSync(join(dir, "src"), { recursive: true })
+
+    // Primitive: Icon (dsCoverage should be null, not 0)
+    writeFileSync(
+      join(dir, "src/Icon.tsx"),
+      `export type IconProps = { size: "sm" | "md" };\nexport function Icon({ size }: IconProps) { return <svg data-slot="icon" data-size={size} />; }\n`,
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/Icon.stories.tsx"),
+      `import { Icon } from "./Icon";\nexport default { title: "Primitives/Icon", component: Icon, args: { size: "sm" } };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    // Component with its own data-slot on <button> (should NOT trigger raw-html-reimplementation)
+    writeFileSync(
+      join(dir, "src/ImageCard.tsx"),
+      `export type ImageCardProps = { src: string };\nexport function ImageCard({ src }: ImageCardProps) { return <button type="button" data-slot="image-card"><img src={src} alt="" /></button>; }\n`,
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/ImageCard.stories.tsx"),
+      `import { ImageCard } from "./ImageCard";\nexport default { title: "Components/Image Card", component: ImageCard, args: { src: "/a.png" } };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    // Block with 4 callbacks returning Promise<boolean> / taking boolean (should NOT trigger boolean-prop-soup)
+    writeFileSync(
+      join(dir, "src/BoardView.tsx"),
+      [
+        "export type BoardViewProps = {",
+        "  onCreate: () => Promise<boolean>;",
+        "  onUpdate: (ok: boolean) => void;",
+        "  onDelete: () => Promise<boolean>;",
+        "  onToggle: (next: boolean) => Promise<boolean>;",
+        "};",
+        "export function BoardView(_props: BoardViewProps) { return <section data-slot=\"board\" />; }"
+      ].join("\n"),
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/BoardView.stories.tsx"),
+      `import { BoardView } from "./BoardView";\nexport default { title: "Blocks/Board View", component: BoardView, args: { onCreate: async () => true, onUpdate: () => {}, onDelete: async () => true, onToggle: async () => true } };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    // Multi-export file: TopBar and WindowControls live in the same file but have completely different JSX/tokens
+    writeFileSync(
+      join(dir, "src/AppLayout.tsx"),
+      [
+        "export type TopBarProps = { title: string };",
+        'export function TopBar({ title }: TopBarProps) { return <header data-slot="top-bar" style={{ background: "var(--ds-bar)" }}><h1>{title}</h1><nav><a href="/">Home</a></nav></header>; }',
+        "export type WindowControlsProps = { onClose: () => void };",
+        'export function WindowControls({ onClose }: WindowControlsProps) { return <div data-slot="window-controls" style={{ gap: "var(--ds-dot-gap)" }}><span /><span /><span onClick={onClose} /></div>; }'
+      ].join("\n"),
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/TopBar.stories.tsx"),
+      `import { TopBar } from "./AppLayout";\nexport default { title: "Blocks/Top Bar", component: TopBar, args: { title: "App" } };\nexport const Default = {};\n`,
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/WindowControls.stories.tsx"),
+      `import { WindowControls } from "./AppLayout";\nexport default { title: "Blocks/Window Controls", component: WindowControls, args: { onClose: () => {} } };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    const manifest = buildManifest({ rootDir: dir })
+    const graph = buildCompositionGraph(dir, manifest)
+
+    // 1. Primitive dsCoverage is null (n/a)
+    expect(graph.nodes.find((n) => n.name === "Icon")?.dsCoverageRatio).toBeNull()
+
+    // 2. Callback props with Promise<boolean> / (ok: boolean) => void do NOT trigger boolean-prop-soup
+    expect(graph.smells.filter((s) => s.component === "BoardView" && s.code === "boolean-prop-soup")).toHaveLength(0)
+
+    // 3. Slotted <button data-slot="image-card"> in Components/ does NOT trigger raw-html-reimplementation
+    expect(graph.smells.filter((s) => s.component === "ImageCard" && s.code === "raw-html-reimplementation")).toHaveLength(0)
+
+    // 4. Multi-export siblings TopBar and WindowControls are NOT scored as jsx=1, tokens=1 duplicates
+    const sim = await findSimilarComponents({ rootDir: dir, manifest, graph, layer: "Blocks", minScore: 0.7 })
+    const bogusPair = sim.candidatePairs.find(
+      (p) =>
+        (p.a.name === "TopBar" && p.b.name === "WindowControls") ||
+        (p.a.name === "WindowControls" && p.b.name === "TopBar")
+    )
+    expect(bogusPair).toBeUndefined()
+  })
 })

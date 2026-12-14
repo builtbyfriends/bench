@@ -99,4 +99,21 @@ describe("Bench Rails (bench init + bench check)", () => {
     expect(auditRules.has("optional-required-prop")).toBe(true)
     expect(auditRules.has("forbidden-prop")).toBe(true)
   })
+
+  it("supports requireDocs layer filtering in bench.config.json for internal app-view packages", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bench-rails-reqdocs-"))
+    tempDirs.push(dir)
+
+    await runCli(["init", "--root", dir])
+    // Remove ActionBar.mdx (a Blocks/ doc) and configure requireDocs to only Primitives & Components.
+    rmSync(join(dir, "src/blocks/ActionBar.mdx"))
+    const cfgPath = join(dir, "bench.config.json")
+    const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as Record<string, unknown>
+    cfg.requireDocs = ["Primitives", "Components"]
+    writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), "utf8")
+
+    const checkRes = await runCli(["check", "--plain", "--root", dir])
+    expect(checkRes.exitCode, checkRes.stdout).toBe(0)
+    expect(checkRes.stdout).toContain("Bench Rails Check: PASSED")
+  })
 })

@@ -43,7 +43,11 @@ const ROOT_HELP = [
     "  --plain           Human-readable output instead of JSON",
     "  --md              Agent-optimized Markdown output (list, show)",
     "  --mdx             Agent-optimized MDX output with frontmatter & <Story /> embeds (list, show, docs)",
-    "  -h, --help        Show help"
+    "  -h, --help        Show help",
+    "",
+    "Config (bench.config.ts / bench.config.json):",
+    '  compose: ["seven-years"]               Pull upstream package stories/docs into Bench (config key, not a CLI subcommand)',
+    '  requireDocs: ["Primitives", "Components"]  Limit required .mdx docs to specific layers (or false for app view packages)'
 ].join("\n");
 const COMMAND_HELP = {
     init: [
@@ -966,11 +970,12 @@ async function handleSearch(rootDir, manifest, argv) {
     }
     return okJson({ query, total: matches.length, matches });
 }
-async function handleCheckDocs(rootDir, manifest, argv) {
+async function handleCheckDocs(rootDir, manifest, argv, requireDocs) {
     const { checkProjectDocs } = await import("./doc-templates.js");
     const report = checkProjectDocs(rootDir, manifest, {
         docsDir: readFlag(argv, "docs-dir") ?? "docs",
-        allowMissing: hasFlag(argv, "--allow-missing")
+        allowMissing: hasFlag(argv, "--allow-missing"),
+        requireDocs
     });
     if (hasFlag(argv, "--plain")) {
         const lines = report.issues.map((issue) => `[${issue.code}] ${issue.file}: ${issue.message}\n  Fix: ${issue.fix}`);
@@ -1014,7 +1019,7 @@ async function handleManifestCommand(rootDir, tokensManifest, command, argv) {
         return okJson(generateAgentDocs(rootDir, manifest, outDir, format));
     }
     if (command === "check-docs") {
-        return handleCheckDocs(rootDir, manifest, argv);
+        return handleCheckDocs(rootDir, manifest, argv, config.requireDocs);
     }
     if (command === "snapshot") {
         return handleSnapshot(manifest, argv);

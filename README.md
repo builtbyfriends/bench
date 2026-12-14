@@ -88,9 +88,9 @@ export default defineConfig({
 | `bench analyze` | Run composition & block-alignment analysis (`--align`, `--compose <spec>`, `--offline`, `--runtime`) |
 | `bench mcp` | Start the stdio MCP server |
 
-## Composing Upstream Packages
+## Composing Upstream Packages & App View Config
 
-Pull stories and docs from an upstream design-system package or sibling workspace directory into your Bench viewer via `compose` in `bench.config.ts` (or `bench.config.json`):
+Pull stories and docs from an upstream design-system package or sibling workspace directory into your Bench viewer via the `compose` key in `bench.config.ts` or `bench.config.json` *(note: `compose` is a config option, not a CLI subcommand)*:
 
 ```ts
 import { defineConfig } from "@builtbyfriends/bench"
@@ -100,11 +100,13 @@ export default defineConfig({
   compose: [
     "seven-years",
     { package: "../core-ui", label: "core-ui" }
-  ]
+  ],
+  // Optional: for internal app-view packages, limit required .mdx docs to shared layers (or set false).
+  requireDocs: ["Primitives", "Components"]
 })
 ```
 
-Composed components appear alongside local ones in the sidebar, doc header, Composition tree, CLI (`bench list` / `bench show`), and `/llms.txt` with a subtle package badge so you can always tell what comes from an upstream package vs. local code. `bench check-docs` validates only local components.
+Composed components appear alongside local ones in the sidebar, doc header, Composition tree, CLI (`bench list` / `bench show`), and `/llms.txt` with a subtle package badge so you can always tell what comes from an upstream package vs. local code. `bench check` / `bench check-docs` validate only local components.
 
 ## Example Design System
 

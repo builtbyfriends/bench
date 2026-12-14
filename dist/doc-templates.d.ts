@@ -54,6 +54,7 @@ export declare function resolveDocForComponent(rootDir: string, component: Compo
 export type CheckProjectDocsOptions = {
     docsDir?: string | undefined;
     allowMissing?: boolean | undefined;
+    requireDocs?: boolean | ReadonlyArray<string> | undefined;
 };
 export declare function checkProjectDocs(rootDir: string, manifest: ComponentManifest, options?: CheckProjectDocsOptions): ProjectDocsCheckResult;
 //# sourceMappingURL=doc-templates.d.ts.map

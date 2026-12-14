@@ -59,7 +59,7 @@ export type ComponentGraphNode = {
     fanIn: number;
     fanOut: number;
     instability: number;
-    dsCoverageRatio: number;
+    dsCoverageRatio: number | null;
     conditionalBranches: number;
     skeleton: ReadonlyArray<SkeletonNode>;
     style: StyleSignature;

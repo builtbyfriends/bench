@@ -567,7 +567,8 @@ export async function runBenchCheck(options: BenchCheckOptions): Promise<BenchCh
   const duplicateThreshold = options.duplicateThreshold ?? 0.78
   const docs = checkProjectDocs(options.rootDir, options.manifest, {
     docsDir: options.docsDir ?? "docs",
-    allowMissing: options.allowMissingDocs
+    allowMissing: options.allowMissingDocs,
+    requireDocs: options.config.requireDocs
   })
   const audit = auditDesignSystemUsage({
     rootDir: options.rootDir,

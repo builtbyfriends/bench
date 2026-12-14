@@ -585,7 +585,8 @@ function checkRequiredStoryArgs(rootDir, component, issues) {
 }
 export function checkProjectDocs(rootDir, manifest, options = {}) {
     const docsDir = options.docsDir ?? "docs";
-    const allowMissing = options.allowMissing ?? false;
+    const allowMissing = options.allowMissing ?? options.requireDocs === false;
+    const requiredLayers = Array.isArray(options.requireDocs) ? new Set(options.requireDocs) : null;
     const knownStoryIds = new Set(manifest.stories.map((story) => story.id));
     const issues = [];
     let checkedDocs = 0;
@@ -609,7 +610,9 @@ export function checkProjectDocs(rootDir, manifest, options = {}) {
         issues.push(...storyIssues);
         const docAbs = resolveDocForComponent(rootDir, component, docsDir);
         if (!docAbs) {
-            if (!allowMissing && !isExample) {
+            const topLayer = component.title.split("/")[0]?.trim() ?? "";
+            const layerRequiresDoc = requiredLayers ? requiredLayers.has(topLayer) : !isExample;
+            if (!allowMissing && layerRequiresDoc) {
                 failedDocs += 1;
                 issues.push({
                     file: component.storyFile,

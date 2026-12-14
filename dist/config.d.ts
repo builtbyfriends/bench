@@ -1,4 +1,5 @@
 import type { StoryLayout } from "./csf.ts";
+import type { BenchLayer } from "./doc-sections.ts";
 export type BenchApiRules = {
     requireProps?: ReadonlyArray<string> | undefined;
     forbidProps?: ReadonlyArray<string> | undefined;
@@ -26,6 +27,7 @@ export type BenchConfig = {
     auditPaths?: ReadonlyArray<string> | undefined;
     api?: BenchApiRules | undefined;
     compose?: ReadonlyArray<BenchComposeEntry> | undefined;
+    requireDocs?: boolean | ReadonlyArray<BenchLayer> | undefined;
 };
 export type ResolvedBenchConfig = {
     rootDir: string;
@@ -40,6 +42,7 @@ export type ResolvedBenchConfig = {
     auditPaths?: ReadonlyArray<string> | undefined;
     api?: BenchApiRules | undefined;
     composed: ReadonlyArray<ResolvedComposeSource>;
+    requireDocs?: boolean | ReadonlyArray<BenchLayer> | undefined;
 };
 export declare function defineConfig(config: BenchConfig): BenchConfig;
 export declare function findBenchConfigFile(rootDir: string): string | null;

@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { BENCH_LAYERS } from "./doc-sections.js";
 function isStringArray(value) {
     return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
@@ -60,6 +61,23 @@ function parseBenchConfig(raw, configFile) {
         if (!isStringArray(obj.auditPaths))
             throw new Error(`Invalid Bench config in ${configFile}: auditPaths must be string[]`);
         out.auditPaths = obj.auditPaths;
+    }
+    if (obj.requireDocs !== undefined) {
+        if (typeof obj.requireDocs === "boolean") {
+            out.requireDocs = obj.requireDocs;
+        }
+        else if (isStringArray(obj.requireDocs)) {
+            const valid = new Set(BENCH_LAYERS);
+            for (const layer of obj.requireDocs) {
+                if (!valid.has(layer)) {
+                    throw new Error(`Invalid Bench config in ${configFile}: requireDocs layer "${layer}" must be one of ${BENCH_LAYERS.join(", ")}`);
+                }
+            }
+            out.requireDocs = obj.requireDocs;
+        }
+        else {
+            throw new Error(`Invalid Bench config in ${configFile}: requireDocs must be boolean or BenchLayer[]`);
+        }
     }
     if (obj.api !== undefined) {
         if (typeof obj.api !== "object" || obj.api === null || Array.isArray(obj.api)) {
@@ -233,7 +251,8 @@ export async function loadBenchConfig(rootDir, skipCompose = false) {
         port: rawConfig.port ?? 6062,
         auditPaths: rawConfig.auditPaths,
         api: rawConfig.api,
-        composed
+        composed,
+        requireDocs: rawConfig.requireDocs
     };
 }
 //# sourceMappingURL=config.js.map

@@ -3,6 +3,8 @@ import { createRequire } from "node:module"
 import { basename, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { StoryLayout } from "./csf.ts"
+import { BENCH_LAYERS } from "./doc-sections.ts"
+import type { BenchLayer } from "./doc-sections.ts"
 
 export type BenchApiRules = {
   requireProps?: ReadonlyArray<string> | undefined
@@ -36,6 +38,7 @@ export type BenchConfig = {
   auditPaths?: ReadonlyArray<string> | undefined
   api?: BenchApiRules | undefined
   compose?: ReadonlyArray<BenchComposeEntry> | undefined
+  requireDocs?: boolean | ReadonlyArray<BenchLayer> | undefined
 }
 
 export type ResolvedBenchConfig = {
@@ -51,6 +54,7 @@ export type ResolvedBenchConfig = {
   auditPaths?: ReadonlyArray<string> | undefined
   api?: BenchApiRules | undefined
   composed: ReadonlyArray<ResolvedComposeSource>
+  requireDocs?: boolean | ReadonlyArray<BenchLayer> | undefined
 }
 
 function isStringArray(value: unknown): value is ReadonlyArray<string> {
@@ -98,6 +102,23 @@ function parseBenchConfig(raw: unknown, configFile: string): BenchConfig {
   if (obj.auditPaths !== undefined) {
     if (!isStringArray(obj.auditPaths)) throw new Error(`Invalid Bench config in ${configFile}: auditPaths must be string[]`)
     out.auditPaths = obj.auditPaths
+  }
+  if (obj.requireDocs !== undefined) {
+    if (typeof obj.requireDocs === "boolean") {
+      out.requireDocs = obj.requireDocs
+    } else if (isStringArray(obj.requireDocs)) {
+      const valid = new Set<string>(BENCH_LAYERS)
+      for (const layer of obj.requireDocs) {
+        if (!valid.has(layer)) {
+          throw new Error(
+            `Invalid Bench config in ${configFile}: requireDocs layer "${layer}" must be one of ${BENCH_LAYERS.join(", ")}`
+          )
+        }
+      }
+      out.requireDocs = obj.requireDocs as ReadonlyArray<BenchLayer>
+    } else {
+      throw new Error(`Invalid Bench config in ${configFile}: requireDocs must be boolean or BenchLayer[]`)
+    }
   }
   if (obj.api !== undefined) {
     if (typeof obj.api !== "object" || obj.api === null || Array.isArray(obj.api)) {
@@ -289,6 +310,7 @@ export async function loadBenchConfig(
     port: rawConfig.port ?? 6062,
     auditPaths: rawConfig.auditPaths,
     api: rawConfig.api,
-    composed
+    composed,
+    requireDocs: rawConfig.requireDocs
   }
 }

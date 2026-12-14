@@ -103,7 +103,7 @@ export type ComponentGraphNode = {
   fanIn: number
   fanOut: number
   instability: number
-  dsCoverageRatio: number
+  dsCoverageRatio: number | null
   conditionalBranches: number
   skeleton: ReadonlyArray<SkeletonNode>
   style: StyleSignature
@@ -286,6 +286,7 @@ type WalkContext = {
   imports: ReadonlyMap<string, ImportBinding>
   dsLookup: ReadonlyMap<string, ComponentEntry>
   selfName: string
+  layer: ComponentLayer
   usesSet: Set<string>
   classTokens: Set<string>
   uiSdkPrimitives: Set<string>
@@ -370,7 +371,10 @@ function buildSkeletonFromElement(element: JSXElement, ctx: WalkContext): Skelet
       ctx.totalNonLayoutJsx += 1
     }
     if (INTERACTIVE_HTML_TAGS.has(tag)) {
-      ctx.rawHtmlHotspots.push(`<${tag}>`)
+      // Components like ImageCard or Item legitimately render a slotted semantic <button data-slot="...">.
+      if (!(ctx.layer === "Components" && slot)) {
+        ctx.rawHtmlHotspots.push(`<${tag}>`)
+      }
     } else if (role && INTERACTIVE_ROLES.has(role)) {
       ctx.rawHtmlHotspots.push(`<${tag} role="${role}">`)
     } else if (hasOnClick && (tag === "div" || tag === "span")) {
@@ -592,6 +596,17 @@ function collectRegexMatches(source: string, pattern: RegExp): Array<string> {
   return Array.from(found).toSorted()
 }
 
+function isPureBooleanPropType(rawType: string): boolean {
+  if (rawType.includes("=>")) {
+    return false
+  }
+  const parts = rawType
+    .split("|")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && part !== "undefined" && part !== "null")
+  return parts.length > 0 && parts.every((part) => part === "boolean" || part === "true" || part === "false")
+}
+
 function detectComponentSmells(
   component: ComponentEntry,
   layer: ComponentLayer,
@@ -607,7 +622,7 @@ function detectComponentSmells(
 
   const nonNativeBooleans = component.props.filter(
     (prop) =>
-      /\bboolean\b/.test(prop.type) &&
+      isPureBooleanPropType(prop.type) &&
       !NATIVE_BOOLEAN_PROPS.has(prop.name) &&
       !/^aria-/.test(prop.name)
   )
@@ -820,6 +835,18 @@ function mineClosedRepeatedMotifs(nodes: ReadonlyArray<ComponentGraphNode>): Arr
   )
 }
 
+function declarationMatchesComponentName(decl: Declaration, componentName: string): boolean {
+  if (decl.type === "FunctionDeclaration") {
+    return decl.id?.name === componentName
+  }
+  if (decl.type === "VariableDeclaration") {
+    return decl.declarations.some(
+      (item) => item.id.type === "Identifier" && item.id.name === componentName
+    )
+  }
+  return false
+}
+
 export function buildCompositionGraph(rootDir: string, manifest: ComponentManifest): CompositionGraph {
   const dsLookup = new Map<string, ComponentEntry>()
   const knownDsNames = new Set<string>()
@@ -833,7 +860,7 @@ export function buildCompositionGraph(rootDir: string, manifest: ComponentManife
     component: ComponentEntry
     layer: ComponentLayer
     uses: Array<string>
-    dsCoverageRatio: number
+    dsCoverageRatio: number | null
     conditionalBranches: number
     skeleton: Array<SkeletonNode>
     style: StyleSignature
@@ -850,6 +877,7 @@ export function buildCompositionGraph(rootDir: string, manifest: ComponentManife
       imports: new Map(),
       dsLookup,
       selfName: component.name,
+      layer,
       usesSet: new Set(),
       classTokens: new Set(),
       uiSdkPrimitives: new Set(),
@@ -859,16 +887,26 @@ export function buildCompositionGraph(rootDir: string, manifest: ComponentManife
       conditionalBranches: 0
     }
     const skeleton: Array<SkeletonNode> = []
+    let styleSource = source
 
     if (componentAbs && source) {
       try {
         const parsed = parseSync(componentAbs, source, { sourceType: "module" })
         ctx.imports = collectImports(parsed.program.body)
+        const decls: Array<Declaration> = []
         for (const stmt of parsed.program.body) {
           const decl = stmt.type === "ExportNamedDeclaration" ? stmt.declaration : stmt
           if (decl && (decl.type === "FunctionDeclaration" || decl.type === "VariableDeclaration")) {
-            collectSkeletonFromDeclaration(decl, ctx, skeleton)
+            decls.push(decl)
           }
+        }
+        const matchedDecl = decls.find((decl) => declarationMatchesComponentName(decl, component.name))
+        const targetDecls = matchedDecl ? [matchedDecl] : decls
+        if (matchedDecl) {
+          styleSource = source.slice(matchedDecl.start, matchedDecl.end)
+        }
+        for (const decl of targetDecls) {
+          collectSkeletonFromDeclaration(decl, ctx, skeleton)
         }
       } catch {
         // Skip unparseable files gracefully.
@@ -876,10 +914,10 @@ export function buildCompositionGraph(rootDir: string, manifest: ComponentManife
     }
 
     const style: StyleSignature = {
-      cssVariables: source ? collectRegexMatches(source, /(--[a-z][a-z0-9-]*)/g) : [],
-      dataSlots: source ? collectRegexMatches(source, /data-slot=["']([a-zA-Z0-9_-]+)["']/g) : [],
-      dataAttributes: source
-        ? collectRegexMatches(source, /\b(data-[a-z][a-z0-9-]*)\b/g).filter(
+      cssVariables: styleSource ? collectRegexMatches(styleSource, /(--[a-z][a-z0-9-]*)/g) : [],
+      dataSlots: styleSource ? collectRegexMatches(styleSource, /data-slot=["']([a-zA-Z0-9_-]+)["']/g) : [],
+      dataAttributes: styleSource
+        ? collectRegexMatches(styleSource, /\b(data-[a-z][a-z0-9-]*)\b/g).filter(
             (attr) => attr !== "data-slot" && attr !== "data-testid"
           )
         : [],
@@ -888,9 +926,11 @@ export function buildCompositionGraph(rootDir: string, manifest: ComponentManife
     }
 
     const dsCoverageRatio =
-      ctx.totalNonLayoutJsx > 0
-        ? Number((ctx.dsOrUiSdkJsx / ctx.totalNonLayoutJsx).toFixed(2))
-        : 1
+      layer === "Primitives" || layer === "Tokens"
+        ? null
+        : ctx.totalNonLayoutJsx > 0
+          ? Number((ctx.dsOrUiSdkJsx / ctx.totalNonLayoutJsx).toFixed(2))
+          : 1
 
     const smells = detectComponentSmells(
       component,
@@ -1009,8 +1049,9 @@ export function formatCompositionGraphPlain(graph: CompositionGraph): string {
   for (const node of graph.nodes) {
     const src = node.source ? ` [${node.source.label}]` : ""
     const deps = node.uses.length > 0 ? ` → uses: ${node.uses.join(", ")}` : ""
+    const coverage = node.dsCoverageRatio === null ? "n/a" : `${Math.round(node.dsCoverageRatio * 100)}%`
     lines.push(
-      `• ${node.title}${src} (fanIn=${node.fanIn}, fanOut=${node.fanOut}, dsCoverage=${Math.round(node.dsCoverageRatio * 100)}%)${deps}`
+      `• ${node.title}${src} (fanIn=${node.fanIn}, fanOut=${node.fanOut}, dsCoverage=${coverage})${deps}`
     )
   }
   if (graph.layerInversions.length > 0) {

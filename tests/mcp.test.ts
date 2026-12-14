@@ -80,6 +80,7 @@ describe("component-viewer MCP server", () => {
     try {
       const listed = await client.listTools()
       expect(listed.tools.map((tool) => tool.name).sort()).toEqual([
+        "check_design_system",
         "check_docs",
         "find_similar_components",
         "get_component",

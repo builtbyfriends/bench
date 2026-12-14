@@ -399,7 +399,7 @@ export class ViewerBrowserPool {
       page.on("pageerror", (error) => {
         pageErrors.push(error.message)
       })
-      await page.goto(url, { waitUntil: "networkidle" })
+      await page.goto(url, { waitUntil: "domcontentloaded" })
       return {
         context,
         page,

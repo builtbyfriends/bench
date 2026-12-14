@@ -697,6 +697,7 @@ export function resolveDocForComponent(
 export type CheckProjectDocsOptions = {
   docsDir?: string | undefined
   allowMissing?: boolean | undefined
+  requireDocs?: boolean | ReadonlyArray<string> | undefined
 }
 
 function unwrapExpr(expr: Expression | null | undefined): Expression | null {
@@ -843,7 +844,8 @@ export function checkProjectDocs(
   options: CheckProjectDocsOptions = {}
 ): ProjectDocsCheckResult {
   const docsDir = options.docsDir ?? "docs"
-  const allowMissing = options.allowMissing ?? false
+  const allowMissing = options.allowMissing ?? options.requireDocs === false
+  const requiredLayers = Array.isArray(options.requireDocs) ? new Set(options.requireDocs) : null
   const knownStoryIds = new Set(manifest.stories.map((story) => story.id))
   const issues: Array<DocValidationIssue> = []
   let checkedDocs = 0
@@ -869,7 +871,9 @@ export function checkProjectDocs(
 
     const docAbs = resolveDocForComponent(rootDir, component, docsDir)
     if (!docAbs) {
-      if (!allowMissing && !isExample) {
+      const topLayer = component.title.split("/")[0]?.trim() ?? ""
+      const layerRequiresDoc = requiredLayers ? requiredLayers.has(topLayer) : !isExample
+      if (!allowMissing && layerRequiresDoc) {
         failedDocs += 1
         issues.push({
           file: component.storyFile,

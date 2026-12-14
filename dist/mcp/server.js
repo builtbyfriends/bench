@@ -5,7 +5,9 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { renderComponentDoc, renderLlmsIndex, renderSearchMarkdown, searchComponents } from "../agent-docs.js";
 import { buildCompositionGraph, formatCompositionGraphPlain } from "../composition-graph.js";
+import { loadBenchConfig } from "../config.js";
 import { checkProjectDocs } from "../doc-templates.js";
+import { formatBenchCheckPlain, runBenchCheck } from "../rails.js";
 import { buildCompositionPalette, findSimilarComponents, formatPalettePlain, formatSimilarityPlain } from "../similarity.js";
 import { startEphemeralViewerServer } from "../ephemeral-server.js";
 import { buildManifest, resolveStoryDiskPath } from "../manifest.js";
@@ -223,6 +225,33 @@ function registerCatalogTools(server, rootDir, scan) {
                 {
                     type: "text",
                     text: format === "plain" ? formatPalettePlain(palette) : JSON.stringify(palette, null, 2)
+                }
+            ]
+        };
+    });
+    server.registerTool("check_design_system", {
+        title: "Run unified Bench Rails check",
+        description: "Run the full Bench Rails gate in one call: check-docs (5-layer taxonomy, MDX docs, meta.args), audit (tokens, raw controls, required/forbidden props), composition graph (layer inversions, cycles, smells), and duplicate block scan.",
+        inputSchema: {
+            allowMissingDocs: z.boolean().optional(),
+            strictDuplicates: z.boolean().optional(),
+            format: z.enum(["json", "plain"]).optional()
+        }
+    }, async ({ allowMissingDocs, strictDuplicates, format }) => {
+        const config = await loadBenchConfig(rootDir);
+        const report = await runBenchCheck({
+            rootDir,
+            config,
+            manifest: scan(),
+            allowMissingDocs,
+            strictDuplicates
+        });
+        return {
+            isError: !report.ok,
+            content: [
+                {
+                    type: "text",
+                    text: format === "plain" ? formatBenchCheckPlain(report) : JSON.stringify(report, null, 2)
                 }
             ]
         };

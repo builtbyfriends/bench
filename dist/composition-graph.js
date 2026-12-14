@@ -238,7 +238,10 @@ function buildSkeletonFromElement(element, ctx) {
             ctx.totalNonLayoutJsx += 1;
         }
         if (INTERACTIVE_HTML_TAGS.has(tag)) {
-            ctx.rawHtmlHotspots.push(`<${tag}>`);
+            // Components like ImageCard or Item legitimately render a slotted semantic <button data-slot="...">.
+            if (!(ctx.layer === "Components" && slot)) {
+                ctx.rawHtmlHotspots.push(`<${tag}>`);
+            }
         }
         else if (role && INTERACTIVE_ROLES.has(role)) {
             ctx.rawHtmlHotspots.push(`<${tag} role="${role}">`);
@@ -462,12 +465,22 @@ function collectRegexMatches(source, pattern) {
     }
     return Array.from(found).toSorted();
 }
+function isPureBooleanPropType(rawType) {
+    if (rawType.includes("=>")) {
+        return false;
+    }
+    const parts = rawType
+        .split("|")
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0 && part !== "undefined" && part !== "null");
+    return parts.length > 0 && parts.every((part) => part === "boolean" || part === "true" || part === "false");
+}
 function detectComponentSmells(component, layer, file, conditionalBranches, rawHtmlHotspots, knownDsNames) {
     const smells = [];
     if (layer === "Tokens" || layer === "Examples") {
         return smells;
     }
-    const nonNativeBooleans = component.props.filter((prop) => /\bboolean\b/.test(prop.type) &&
+    const nonNativeBooleans = component.props.filter((prop) => isPureBooleanPropType(prop.type) &&
         !NATIVE_BOOLEAN_PROPS.has(prop.name) &&
         !/^aria-/.test(prop.name));
     if (nonNativeBooleans.length >= 3) {
@@ -649,6 +662,15 @@ function mineClosedRepeatedMotifs(nodes) {
     }
     return motifs.toSorted((a, b) => b.occurrences.length - a.occurrences.length || b.nodeCount - a.nodeCount);
 }
+function declarationMatchesComponentName(decl, componentName) {
+    if (decl.type === "FunctionDeclaration") {
+        return decl.id?.name === componentName;
+    }
+    if (decl.type === "VariableDeclaration") {
+        return decl.declarations.some((item) => item.id.type === "Identifier" && item.id.name === componentName);
+    }
+    return false;
+}
 export function buildCompositionGraph(rootDir, manifest) {
     const dsLookup = new Map();
     const knownDsNames = new Set();
@@ -666,6 +688,7 @@ export function buildCompositionGraph(rootDir, manifest) {
             imports: new Map(),
             dsLookup,
             selfName: component.name,
+            layer,
             usesSet: new Set(),
             classTokens: new Set(),
             uiSdkPrimitives: new Set(),
@@ -675,15 +698,25 @@ export function buildCompositionGraph(rootDir, manifest) {
             conditionalBranches: 0
         };
         const skeleton = [];
+        let styleSource = source;
         if (componentAbs && source) {
             try {
                 const parsed = parseSync(componentAbs, source, { sourceType: "module" });
                 ctx.imports = collectImports(parsed.program.body);
+                const decls = [];
                 for (const stmt of parsed.program.body) {
                     const decl = stmt.type === "ExportNamedDeclaration" ? stmt.declaration : stmt;
                     if (decl && (decl.type === "FunctionDeclaration" || decl.type === "VariableDeclaration")) {
-                        collectSkeletonFromDeclaration(decl, ctx, skeleton);
+                        decls.push(decl);
                     }
+                }
+                const matchedDecl = decls.find((decl) => declarationMatchesComponentName(decl, component.name));
+                const targetDecls = matchedDecl ? [matchedDecl] : decls;
+                if (matchedDecl) {
+                    styleSource = source.slice(matchedDecl.start, matchedDecl.end);
+                }
+                for (const decl of targetDecls) {
+                    collectSkeletonFromDeclaration(decl, ctx, skeleton);
                 }
             }
             catch {
@@ -691,17 +724,19 @@ export function buildCompositionGraph(rootDir, manifest) {
             }
         }
         const style = {
-            cssVariables: source ? collectRegexMatches(source, /(--[a-z][a-z0-9-]*)/g) : [],
-            dataSlots: source ? collectRegexMatches(source, /data-slot=["']([a-zA-Z0-9_-]+)["']/g) : [],
-            dataAttributes: source
-                ? collectRegexMatches(source, /\b(data-[a-z][a-z0-9-]*)\b/g).filter((attr) => attr !== "data-slot" && attr !== "data-testid")
+            cssVariables: styleSource ? collectRegexMatches(styleSource, /(--[a-z][a-z0-9-]*)/g) : [],
+            dataSlots: styleSource ? collectRegexMatches(styleSource, /data-slot=["']([a-zA-Z0-9_-]+)["']/g) : [],
+            dataAttributes: styleSource
+                ? collectRegexMatches(styleSource, /\b(data-[a-z][a-z0-9-]*)\b/g).filter((attr) => attr !== "data-slot" && attr !== "data-testid")
                 : [],
             classTokens: [...ctx.classTokens].toSorted(),
             uiSdkPrimitives: [...ctx.uiSdkPrimitives].toSorted()
         };
-        const dsCoverageRatio = ctx.totalNonLayoutJsx > 0
-            ? Number((ctx.dsOrUiSdkJsx / ctx.totalNonLayoutJsx).toFixed(2))
-            : 1;
+        const dsCoverageRatio = layer === "Primitives" || layer === "Tokens"
+            ? null
+            : ctx.totalNonLayoutJsx > 0
+                ? Number((ctx.dsOrUiSdkJsx / ctx.totalNonLayoutJsx).toFixed(2))
+                : 1;
         const smells = detectComponentSmells(component, layer, component.componentFile ?? component.storyFile, ctx.conditionalBranches, ctx.rawHtmlHotspots, knownDsNames);
         rawNodes.push({
             id,
@@ -800,7 +835,8 @@ export function formatCompositionGraphPlain(graph) {
     for (const node of graph.nodes) {
         const src = node.source ? ` [${node.source.label}]` : "";
         const deps = node.uses.length > 0 ? ` → uses: ${node.uses.join(", ")}` : "";
-        lines.push(`• ${node.title}${src} (fanIn=${node.fanIn}, fanOut=${node.fanOut}, dsCoverage=${Math.round(node.dsCoverageRatio * 100)}%)${deps}`);
+        const coverage = node.dsCoverageRatio === null ? "n/a" : `${Math.round(node.dsCoverageRatio * 100)}%`;
+        lines.push(`• ${node.title}${src} (fanIn=${node.fanIn}, fanOut=${node.fanOut}, dsCoverage=${coverage})${deps}`);
     }
     if (graph.layerInversions.length > 0) {
         lines.push("", "Layer inversions:");
