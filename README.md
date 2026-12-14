@@ -75,7 +75,7 @@ export default defineConfig({
 | `bench list [--md]` | List all components, story IDs, prop counts, and file paths |
 | `bench search <query> [--md]` | Search components by keyword, props, parts, or descriptions |
 | `bench show <name> [--md]` | Show extracted TypeScript props, slots, and stories |
-| `bench verify <id> \| --changed [--responsive]` | Light/dark runtime, `axe-core` a11y, anatomy pins, and overflow checks |
+| `bench verify <id> \| --all \| --changed [--responsive]` | Light/dark runtime, `axe-core` a11y, and overflow checks in one headless session |
 | `bench audit [--path <dir>]` | Scan app code for hardcoded hex colors and raw native controls |
 | `bench render <id>` | Capture 2x PNG/WebP/JPEG screenshots in headless Chromium |
 | `bench inspect <id>` | Run `axe-core` audit + ARIA snapshot |

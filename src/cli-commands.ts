@@ -24,7 +24,7 @@ import {
 import { checkProjectDocs, scaffoldComponentDocs } from "./doc-templates.ts"
 import { buildStaticBench, startBenchDevServer, startEphemeralViewerServer } from "./ephemeral-server.ts"
 import { buildManifest } from "./manifest.ts"
-import type { ComponentEntry, ComponentManifest } from "./manifest.ts"
+import type { ComponentEntry, ComponentManifest, CompositionNode } from "./manifest.ts"
 import { blockingA11yViolations, screenshotExtensionFor, ViewerBrowserPool } from "./mcp/browser.ts"
 import type { RenderStoryResult, ScreenshotCrop, ScreenshotFormat } from "./mcp/browser.ts"
 import { startStdioMcpServer } from "./mcp/server.ts"
@@ -148,7 +148,7 @@ const COMMAND_HELP = {
   new: [
     "Usage: bench new <ComponentName> [--title <title>] [--dir src/components] [--format mdx|md] [--with-story] [--force] [--root <dir>]",
     "",
-    "Scaffolds a required component doc template with Purpose, When Not to Use, Composition, Do / Don't, and Accessibility sections plus TODO markers enforced by `bench check-docs`.",
+    "Scaffolds a ui-sdk-format component doc template (<Playground />, Installation, Composition, Usage, Styling, Data Attributes, API Reference, Accessibility) with TODO markers enforced by `bench check-docs`.",
     "",
     "Examples:",
     "  bench new Button --dir src/components --with-story",
@@ -157,7 +157,7 @@ const COMMAND_HELP = {
   "check-docs": [
     "Usage: bench check-docs [--docs-dir docs] [--allow-missing] [--plain] [--root <dir>]",
     "",
-    "Validates every component's .mdx/.md doc for required sections, unfilled TODO/TBD placeholders, generic AI slop phrases, Do/Don't code blocks, and valid CSF 4 <Story id=\"...\" /> references.",
+    "Validates every component's .mdx/.md doc for ui-sdk required sections, top <Playground /> placement, unfilled TODO/TBD placeholders, generic AI slop phrases, and valid CSF 4 <Story id=\"...\" /> references.",
     "",
     "Examples:",
     "  bench check-docs",
@@ -194,10 +194,14 @@ const COMMAND_HELP = {
     "  bench inspect components-button--default"
   ].join("\n"),
   verify: [
-    "Usage: bench verify <storyId> [--out <dir>] [--url <viewer-url>] [--root <dir>]",
+    "Usage: bench verify <storyId|--all|--changed> [--responsive] [--base HEAD] [--out <dir>] [--url <viewer-url>] [--root <dir>]",
+    "",
+    "Runs headless Chromium verification in light and dark modes (runtime/console errors, axe-core a11y, and optional --responsive mobile/desktop overflow checks).",
     "",
     "Examples:",
-    "  bench verify components-button--default"
+    "  bench verify components-button--default",
+    "  bench verify --all",
+    "  bench verify --changed --responsive"
   ].join("\n"),
   snapshot: [
     "Usage: bench snapshot [--theme light|dark|both] [--root <dir>]",
@@ -337,6 +341,18 @@ function formatListPlain(components: ReadonlyArray<ComponentEntry>): string {
   return `${lines.join("\n")}\n`
 }
 
+function formatCompositionLines(nodes: ReadonlyArray<CompositionNode>, prefix = "  "): Array<string> {
+  const lines: Array<string> = []
+  nodes.forEach((node, index) => {
+    const last = index === nodes.length - 1
+    lines.push(`${prefix}${last ? "└─ " : "├─ "}${node.name}`)
+    if (node.children.length > 0) {
+      lines.push(...formatCompositionLines(node.children, `${prefix}${last ? "   " : "│  "}`))
+    }
+  })
+  return lines
+}
+
 function formatShowPlain(component: ComponentEntry): string {
   const lines: Array<string> = [
     `${component.name} — ${component.title}`,
@@ -344,6 +360,9 @@ function formatShowPlain(component: ComponentEntry): string {
   ]
   if (component.componentFile) {
     lines.push(`Component file: ${component.componentFile}`)
+  }
+  if (component.composition && component.composition.length > 0) {
+    lines.push("", "Composition:", `  ${component.name}`, ...formatCompositionLines(component.composition))
   }
   lines.push("", "Props:")
   if (component.props.length === 0) {
@@ -508,10 +527,12 @@ function handleAgentInit(rootDir: string, args: ReadonlyArray<string>): CliResul
   const block = [
     startMarker,
     "## Bench CLI",
-    "Use `bench` (via `bun run bench` or `bunx bench`) to inspect and document components without starting a dev server:",
+    "Use `bench` (via `bun run bench` or `bunx bench`) to inspect, verify, and document components without starting a dev server:",
     "- `bench list --md` — component index; `bench search <keywords> --md` — find components by concept/prop; `bench show <Component> --md` — imports, composition tree, props, data attributes, and stories.",
-    "- `bench new <Component> --dir <dir> --format mdx` — scaffold a required component doc template (auto-populates existing composition and stories).",
-    "- `bench check-docs` — validate required docs and catch unfilled placeholders, AI slop, or invalid `<Story id />` references.",
+    "- `bench verify --all` (or `--changed --responsive`) — run headless Chromium light/dark runtime, console, axe-core a11y, and overflow checks in one session.",
+    "- `bench audit --path src` — flag hardcoded hex colors and raw native controls bypassing design system components.",
+    "- `bench new <Component> --dir <dir> --format mdx` — scaffold a ui-sdk-format component doc with `<Playground />` at the top.",
+    "- `bench check-docs` — validate component docs for required sections, `<Playground />` placement, unfilled placeholders, AI slop, and `<Story id />` references.",
     "- `bench docs --format mdx` — generate `llms.txt` and reference pages under `docs/`.",
     endMarker
   ].join("\n")
@@ -752,8 +773,13 @@ async function handleBrowserCommand(
     }
     if (verifyAll || verifyChanged) {
       const base = readFlag(args, "base") ?? "HEAD"
+      const config = verifyAll ? await loadBenchConfig(rootDir) : null
       const stories = verifyAll
-        ? buildManifest({ rootDir }).stories
+        ? buildManifest({
+            rootDir,
+            storyGlobs: config?.stories,
+            tokensManifest: config?.tokensManifest
+          }).stories
         : findChangedStoriesAgainstGit(rootDir, base).affectedStories
       if (stories.length === 0) {
         return okJson({
@@ -982,13 +1008,18 @@ function handleCheckDocs(
   }
 }
 
-function handleManifestCommand(
+async function handleManifestCommand(
   rootDir: string,
   tokensManifest: string | undefined,
   command: string,
   argv: ReadonlyArray<string>
-): CliResult {
-  const manifest = buildManifest({ rootDir, tokensManifest })
+): Promise<CliResult> {
+  const config = await loadBenchConfig(rootDir)
+  const manifest = buildManifest({
+    rootDir,
+    storyGlobs: config.stories,
+    tokensManifest: tokensManifest ?? config.tokensManifest
+  })
   if (command === "list") {
     return handleList(rootDir, manifest, argv)
   }
@@ -1198,10 +1229,12 @@ const COMMAND_HANDLERS = new Map<string, CommandHandler>([
   [
     "mcp",
     async (ctx) => {
+      const config = await loadBenchConfig(ctx.rootDir)
       await startStdioMcpServer({
         rootDir: ctx.rootDir,
         viewerUrl: readFlag(ctx.argv, "url"),
-        tokensManifest: ctx.tokensManifest
+        storyGlobs: config.stories,
+        tokensManifest: ctx.tokensManifest ?? config.tokensManifest
       })
       return { exitCode: 0, stdout: "", stderr: "" }
     }
