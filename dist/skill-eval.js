@@ -30,6 +30,8 @@ const skillScenarioSchema = z.object({
     forbidPublicProps: z.array(z.string()).optional(),
     requireMetaArgs: z.boolean().optional(),
     requireMentions: z.array(z.string()).optional(),
+    requirePatterns: z.array(z.string()).optional(),
+    forbidCodePatterns: z.array(z.string()).optional(),
     fixtureOutput: z.string().optional(),
     baselineFixtureOutput: z.string().optional()
 });
@@ -190,6 +192,16 @@ export function scoreSkillResponse(options) {
     for (const mention of scenario.requireMentions ?? []) {
         if (!output.toLowerCase().includes(mention.toLowerCase())) {
             failures.push(`Expected response to mention "${mention}".`);
+        }
+    }
+    for (const pat of scenario.requirePatterns ?? []) {
+        if (!new RegExp(pat, "i").test(output)) {
+            failures.push(`Expected response to match pattern /${pat}/i.`);
+        }
+    }
+    for (const pat of scenario.forbidCodePatterns ?? []) {
+        if (code && new RegExp(pat, "i").test(code)) {
+            failures.push(`Code block matched forbidden pattern /${pat}/i.`);
         }
     }
     if (scenario.validateAgainstManifest) {

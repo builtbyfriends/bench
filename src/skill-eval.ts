@@ -47,6 +47,10 @@ export type SkillEvalScenario = {
   requireMetaArgs?: boolean | undefined
   /** Substrings (case-insensitive) that must appear in the final answer (e.g., discovered component names). */
   requireMentions?: ReadonlyArray<string> | undefined
+  /** Regex patterns (case-insensitive) that must match the final answer. */
+  requirePatterns?: ReadonlyArray<string> | undefined
+  /** Regex patterns (case-insensitive) that must NOT match code blocks in the final answer. */
+  forbidCodePatterns?: ReadonlyArray<string> | undefined
   /** Known-good output for deterministic --offline verification. */
   fixtureOutput?: string | undefined
   /** Plausible bad output for baseline/negative testing. */
@@ -121,6 +125,8 @@ const skillScenarioSchema = z.object({
   forbidPublicProps: z.array(z.string()).optional(),
   requireMetaArgs: z.boolean().optional(),
   requireMentions: z.array(z.string()).optional(),
+  requirePatterns: z.array(z.string()).optional(),
+  forbidCodePatterns: z.array(z.string()).optional(),
   fixtureOutput: z.string().optional(),
   baselineFixtureOutput: z.string().optional()
 })
@@ -332,6 +338,18 @@ export function scoreSkillResponse(options: {
   for (const mention of scenario.requireMentions ?? []) {
     if (!output.toLowerCase().includes(mention.toLowerCase())) {
       failures.push(`Expected response to mention "${mention}".`)
+    }
+  }
+
+  for (const pat of scenario.requirePatterns ?? []) {
+    if (!new RegExp(pat, "i").test(output)) {
+      failures.push(`Expected response to match pattern /${pat}/i.`)
+    }
+  }
+
+  for (const pat of scenario.forbidCodePatterns ?? []) {
+    if (code && new RegExp(pat, "i").test(code)) {
+      failures.push(`Code block matched forbidden pattern /${pat}/i.`)
     }
   }
 

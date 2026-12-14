@@ -44,9 +44,16 @@ Apply strict anti-over-abstraction rules before recommending any refactor:
 | Score ≥ 0.80, ≤ 3 differing props, same product intent | **`merge-or-unify`** | Eliminate duplicate maintenance cleanly without adding mode flags. |
 | High structural/token overlap, 3–4 differing props | **`extract-shared-composition`** | Extract a composable `Component/` with explicit `children` / compound parts, then compose both `Blocks/` on top of it. |
 | Similar layout but ≥ 5 diverging props or distinct domain jobs | **`keep-separate-with-shared-primitive`** | Merging would create boolean-flag soup (`isCompact`, `hideFooter`, `isInvoice`). Keep both blocks separate and share only the lower-level `Primitive/` or `Component/`. |
-| Pattern appears in < 3 places and is small/cohesive | **Leave inline (Rule of Three)** | Avoid premature abstraction. |
+| Pattern appears in < 3 places (especially while requirements are still evolving) | **Do NOT extract yet (Rule of Three)** | Duplicating 20–40 lines twice is cheaper than maintaining a premature abstraction with `if/else` flags. Wait for a 3rd independent caller. |
 
-### 4. Output a concrete, closed-world proposal
+### 4. Composable Component Authoring Rules
+When designing or refactoring a component's API:
+- **Split monolithic prop soup into compound parts**: Whenever a component has ≥ 3 custom booleans (`showHeader`, `hideFooter`, `isCompact`), > 10 custom props, ≥ 2 `ReactNode`/`*ClassName`/`render*` slot props, or ≥ 4 conditional JSX branches, refactor it into composable subparts (`Root` + `Header` / `Body` / `Footer` / `Item` via `children` and `data-slot`) instead of adding more config props.
+- **Keep atomic leaf controls flat**: Do NOT over-split simple leaf controls with a compact, orthogonal API (`<Button variant="solid" size="md">Save</Button>`, `<Badge tone="neutral" size="sm">Active</Badge>`) into `<Button.Root><Button.Label>...</Button.Label></Button.Root>`. Compound parts are only for multi-region components or shared interactive state.
+- **Polymorphism via `render` prop — NEVER `as` prop**: When a component needs to render as another element (e.g., `<Button>` rendering as an `<a>` link), accept a `render` prop (`render={<a href="/docs" />}` or `render={(props) => <a {...props} />}`), following `ui-sdk` / Base UI. Never introduce an `as?: ElementType` prop.
+- **Compose upstream packages via `bench.config.ts`**: If a project consumes an upstream design-system package (e.g. `seven-years` or `../core-ui`), add `compose: ["seven-years"]` in `bench.config.ts` so Bench pulls in and links upstream components instead of duplicating them locally.
+
+### 5. Output a concrete, closed-world proposal
 For every recommendation, include:
 1. **Evidence**: exact similarity sub-scores (`wlJsx`, `props`, `styleTokens`, `aria`/`visual`), shared dependencies, and differing props.
 2. **Why NOT to merge** (divergence check): explicitly note what differs so the team doesn't accidentally couple unrelated domain concepts.

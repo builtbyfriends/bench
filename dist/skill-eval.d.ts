@@ -24,6 +24,10 @@ export type SkillEvalScenario = {
     requireMetaArgs?: boolean | undefined;
     /** Substrings (case-insensitive) that must appear in the final answer (e.g., discovered component names). */
     requireMentions?: ReadonlyArray<string> | undefined;
+    /** Regex patterns (case-insensitive) that must match the final answer. */
+    requirePatterns?: ReadonlyArray<string> | undefined;
+    /** Regex patterns (case-insensitive) that must NOT match code blocks in the final answer. */
+    forbidCodePatterns?: ReadonlyArray<string> | undefined;
     /** Known-good output for deterministic --offline verification. */
     fixtureOutput?: string | undefined;
     /** Plausible bad output for baseline/negative testing. */

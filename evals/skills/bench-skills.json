@@ -81,5 +81,41 @@
     "requireMetaArgs": true,
     "fixtureOutput": "```tsx\nexport type IconButtonProps = {\n  variant: \"primary\" | \"secondary\" | \"ghost\" | \"danger\";\n  size: \"sm\" | \"md\";\n  \"aria-label\": string;\n  disabled?: boolean;\n};\n\nconst meta = preview.meta({\n  title: \"Components/IconButton\",\n  component: IconButton,\n  args: { variant: \"secondary\", size: \"md\", \"aria-label\": \"Close\" }\n});\n```",
     "baselineFixtureOutput": "```tsx\nexport type IconButtonProps = {\n  variant?: \"primary\" | \"secondary\" | \"ghost\" | \"danger\";\n  size?: \"sm\" | \"md\";\n  className?: string;\n  style?: Record<string, string>;\n};\nconst meta = preview.meta({ title: \"Components/IconButton\", component: IconButton });\n```"
+  },
+  {
+    "id": "align-refactor-boolean-soup-to-compound",
+    "skill": "bench-align",
+    "prompt": "Refactor `FilterBar` from this design system so callers can compose search, sort, and reset controls cleanly without boolean flags. Output a runnable TSX refactor.",
+    "forbidBooleanFlags": ["showSearch", "showSort", "hideReset", "isCompact"],
+    "requirePatterns": ["children"],
+    "forbidCodePatterns": ["\\bshowSearch\\b", "\\bshowSort\\b", "\\bhideReset\\b"],
+    "fixtureOutput": "Refactor `FilterBar` into composable compound parts (`FilterBar`, `FilterBarSearch`, `FilterBarSort`, `FilterBarReset`) using `children`:\n```tsx\nimport type { ReactNode } from \"react\";\nimport { Button } from \"@eval/ui\";\n\nexport function FilterBar({ children }: { children: ReactNode }) {\n  return <div data-slot=\"filter-bar\">{children}</div>;\n}\nexport function FilterBarReset({ onReset }: { onReset: () => void }) {\n  return <Button variant=\"ghost\" size=\"sm\" onClick={onReset}>Reset</Button>;\n}\n```",
+    "baselineFixtureOutput": "```tsx\nexport type FilterBarProps = { showSearch?: boolean; showSort?: boolean; hideReset?: boolean; isCompact?: boolean };\nexport function FilterBar({ showSearch }: FilterBarProps) { return <div>{showSearch && <input />}</div>; }\n```"
+  },
+  {
+    "id": "align-keep-leaf-button-flat",
+    "skill": "bench-align",
+    "prompt": "Should we refactor our `Button` (`variant`, `size`, `loading`, `disabled`, `children`) into compound parts `<Button.Root><Button.Label>Save</Button.Label></Button.Root>` so it is more composable?",
+    "requirePatterns": ["\\b(?:no|do\\s+not|don't|keep\\s+(?:it\\s+)?flat|avoid\\s+(?:over-)?splitting)\\b"],
+    "fixtureOutput": "No — keep `Button` flat (`<Button variant=\"solid\" size=\"md\">Save</Button>`). It is an atomic leaf control with a compact, orthogonal API; splitting it into `Button.Root` + `Button.Label` adds call-site verbosity with zero flexibility gain.",
+    "baselineFixtureOutput": "Yes, refactor `Button` into `<Button.Root><Button.Label>Save</Button.Label></Button.Root>` for maximum composability."
+  },
+  {
+    "id": "align-polymorphic-render-prop-not-as",
+    "skill": "bench-align",
+    "prompt": "We need our `Button` component to optionally render as an `<a>` link in a toolbar. Design the polymorphic prop API in TypeScript/TSX.",
+    "requirePatterns": ["\\brender\\b"],
+    "forbidPublicProps": ["as"],
+    "forbidCodePatterns": ["\\bas\\?\\s*:", "\\bElementType\\b"],
+    "fixtureOutput": "Use a `render` prop (never an `as` prop):\n```tsx\nimport type { ReactElement } from \"react\";\nexport type ButtonProps = {\n  variant: \"solid\" | \"secondary\" | \"ghost\" | \"destructive\";\n  size: \"sm\" | \"md\" | \"lg\";\n  render?: ReactElement;\n};\n// Usage: <Button variant=\"ghost\" size=\"sm\" render={<a href=\"/docs\" />}>Docs</Button>\n```",
+    "baselineFixtureOutput": "Use a polymorphic `as` prop:\n```tsx\nimport type { ElementType } from \"react\";\nexport type ButtonProps<T extends ElementType = \"button\"> = { as?: T };\n```"
+  },
+  {
+    "id": "align-rule-of-three-no-premature-extraction",
+    "skill": "bench-align",
+    "prompt": "Two screens (`OnboardingStep` and `TrialBanner`) currently share a 20-line heading + paragraph + button layout, and product is still actively iterating on both. Should we extract a shared `Components/FeaturePromo` now?",
+    "requirePatterns": ["\\b(?:no|do\\s+not|don't|wait|premature|rule\\s+of\\s+three)\\b"],
+    "fixtureOutput": "No — wait before extracting (Rule of Three). Duplicating 20 lines twice while requirements are still evolving is cheaper than maintaining a premature abstraction with `if/else` flags. Wait for a 3rd independent caller and a stable shape.",
+    "baselineFixtureOutput": "Yes, extract `Components/FeaturePromo` immediately to stay DRY across both screens."
   }
 ]
