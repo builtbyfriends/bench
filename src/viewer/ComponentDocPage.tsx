@@ -1,0 +1,646 @@
+import {
+  Component,
+  createContext,
+  createElement,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from "react"
+import type { ComponentType, ErrorInfo, ReactElement, ReactNode } from "react"
+import { Button } from "@ui-sdk/react/button"
+import { resolvePlaygroundTarget, resolveStoryExport } from "../csf.ts"
+import type { PlaygroundTarget, ResolvedStory, StoryModuleValue, ViewerDecorator } from "../csf.ts"
+import type { ComponentEntry, StoryEntry } from "../manifest.ts"
+import type { ViewerPage } from "./pages.ts"
+import { cx } from "./parts.tsx"
+import { MDX_DOC_SECTIONS } from "../doc-sections.ts"
+import { Anatomy } from "./Anatomy.tsx"
+import { Playground } from "./Playground.tsx"
+import { ensureForcedStates, force, forcedStates, stateTarget } from "./forced-states.ts"
+import type { ForcedState } from "./forced-states.ts"
+
+export function componentRouteSlug(component: ComponentEntry): string {
+  return component.title
+    .trim()
+    .replaceAll(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replaceAll(/[^a-zA-Z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
+    .toLowerCase()
+}
+
+export type SplitComponentTitle = {
+  category: string
+  label: string
+}
+
+export function splitComponentTitle(title: string): SplitComponentTitle {
+  const parts = title
+    .split("/")
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (parts.length <= 1) {
+    return { category: "Components", label: parts[0] ?? title }
+  }
+  return {
+    category: parts.slice(0, -1).join(" / "),
+    label: parts.at(-1) ?? title
+  }
+}
+
+type StateBoundaryProps = {
+  storyId: string
+  children: ReactNode
+}
+
+type StateBoundaryState = {
+  error: string | null
+}
+
+class StateErrorBoundary extends Component<StateBoundaryProps, StateBoundaryState> {
+  override state: StateBoundaryState = { error: null }
+
+  static getDerivedStateFromError(error: Error): StateBoundaryState {
+    return { error: error.message || String(error) }
+  }
+
+  override componentDidCatch(_error: Error, _info: ErrorInfo): void {}
+
+  override render(): ReactNode {
+    if (this.state.error) {
+      return (
+        <pre role="alert" className="bench-error">
+          {this.state.error}
+        </pre>
+      )
+    }
+    return this.props.children
+  }
+}
+
+type ResolvedStateItem = {
+  entry: StoryEntry
+  resolved: ResolvedStory | null
+}
+
+type LoadedComponentPage =
+  | { kind: "loading"; slug: string }
+  | { kind: "error"; slug: string; message: string }
+  | { kind: "ready"; slug: string; component: ComponentEntry; states: ReadonlyArray<ResolvedStateItem> }
+
+const componentModuleCache = new Map<string, Record<string, StoryModuleValue>>()
+
+function resolveStatesFromModule(
+  component: ComponentEntry,
+  mod: Record<string, StoryModuleValue>,
+  decorators?: ReadonlyArray<ViewerDecorator>
+): ReadonlyArray<ResolvedStateItem> {
+  return component.stories.map((entry) => ({
+    entry,
+    resolved: resolveStoryExport(mod, entry.exportName, decorators)
+  }))
+}
+
+function resolveCachedPage(
+  component: ComponentEntry,
+  decorators?: ReadonlyArray<ViewerDecorator>
+): Exclude<LoadedComponentPage, { kind: "loading" }> | null {
+  const cached = componentModuleCache.get(component.storyFile)
+  if (!cached) {
+    return null
+  }
+  return {
+    kind: "ready",
+    slug: componentRouteSlug(component),
+    component,
+    states: resolveStatesFromModule(component, cached, decorators)
+  }
+}
+
+function DocHeader({
+  eyebrow,
+  title,
+  lead,
+  children
+}: {
+  eyebrow?: string
+  title: string
+  lead?: string
+  children?: ReactNode
+}) {
+  return (
+    <header className="bench-doc-header">
+      {eyebrow ? <p className="bench-eyebrow">{eyebrow}</p> : null}
+      <h1 className="bench-doc-title">{title}</h1>
+      {lead ? <p className="bench-lead">{lead}</p> : null}
+      {children}
+    </header>
+  )
+}
+
+function StateRow({
+  item,
+  theme
+}: {
+  item: ResolvedStateItem
+  theme: "system" | "light" | "dark"
+}): ReactElement {
+  const isolatedHref = `/story/${encodeURIComponent(item.entry.id)}${theme === "system" ? "" : `?theme=${theme}`}`
+  const layout = item.resolved?.parameters.layout ?? "centered"
+  return (
+    <>
+      <div id={item.entry.id} className={cx("bench-row-name", layout === "fullscreen" && "bench-row-wide")}>
+        <span className="bench-label">{item.entry.name}</span>
+        <Button render={<a href={isolatedHref} target="_blank" rel="noreferrer" />} data-variant="link">
+          Open alone
+        </Button>
+      </div>
+      <div className={cx("bench-row-preview", layout === "fullscreen" && "bench-row-wide")}>
+        <div
+          className={cx("bench-row-stage", layout === "fullscreen" && "bench-row-stage-fullscreen")}
+          data-bench-stage=""
+        >
+          {item.resolved ? (
+            <StateErrorBoundary key={item.entry.id} storyId={item.entry.id}>
+              <item.resolved.Component />
+            </StateErrorBoundary>
+          ) : (
+            <span className="bench-muted">
+              This export isn&apos;t a story bench can draw: {item.entry.exportName}
+            </span>
+          )}
+        </div>
+      </div>
+    </>
+  )
+}
+
+function StateRows({
+  states,
+  theme
+}: {
+  states: ReadonlyArray<ResolvedStateItem>
+  theme: "system" | "light" | "dark"
+}) {
+  return (
+    <section aria-label="Stories" className="bench-rows">
+      <div className="bench-row-head">Name</div>
+      <div className="bench-row-head bench-row-head-preview">Preview</div>
+      {states.map((item) => (
+        <StateRow key={item.entry.id} item={item} theme={theme} />
+      ))}
+    </section>
+  )
+}
+
+type MdxComponents = {
+  Story: (props: { id: string }) => ReactElement
+  h1: (props: { children?: ReactNode }) => ReactElement
+  h2: (props: { children?: ReactNode }) => ReactElement
+  Do: (props: ExampleProps) => ReactElement
+  Dont: (props: ExampleProps) => ReactElement
+  Example: (props: { children?: ReactNode }) => ReactElement
+}
+
+type ExampleProps = { caption: string; children?: ReactNode }
+
+// A good or bad example: the live JSX drawn on the page, a green or red rule, the caption, then its code.
+function Verdict({ kind, caption, children }: ExampleProps & { kind: "do" | "dont" }): ReactElement {
+  return (
+    <figure className="bench-verdict" data-bench-verdict={kind}>
+      <figcaption className="bench-verdict-caption">
+        <strong>{kind === "do" ? "Do" : "Don’t"}</strong> {caption}
+      </figcaption>
+      {children}
+    </figure>
+  )
+}
+
+function Example({
+  children,
+  decorators
+}: {
+  children?: ReactNode
+  decorators: ReadonlyArray<ViewerDecorator>
+}): ReactElement {
+  const drawn = decorators.reduce<() => ReactElement>(
+    (inner, decorator) => () => decorator(inner, { args: {}, parameters: {}, tags: [] }),
+    () => <>{children}</>
+  )
+  return (
+    <div className="bench-verdict-stage" data-bench-stage="">
+      <StateErrorBoundary storyId="example">{drawn()}</StateErrorBoundary>
+    </div>
+  )
+}
+type MdxContent = ComponentType<{ components?: MdxComponents }>
+export type DocModuleLoader = () => Promise<{ default: MdxContent }>
+
+const docModuleCache = new Map<string, MdxContent>()
+
+// One copy of a story forced into a state, so hover, focus and the rest show side by side.
+function StateCopy({ story, state }: { story: ResolvedStory; state: ForcedState }): ReactElement {
+  const stage = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const target = stage.current ? stateTarget(stage.current) : null
+    if (stage.current && target) {
+      force(target, stage.current, state)
+    }
+  })
+  return (
+    <div ref={stage} className="bench-embed-stage" data-bench-stage="" inert>
+      <story.Component />
+    </div>
+  )
+}
+
+function StoryEmbed({ id, states }: { id: string; states: ReadonlyArray<ResolvedStateItem> }): ReactElement {
+  const item = states.find((state) => state.entry.id === id)
+  const rest = useRef<HTMLDivElement>(null)
+  const [control, setControl] = useState<HTMLElement | null>(null)
+  const story = item?.resolved
+  const drawStates = story?.parameters.states !== false
+  useLayoutEffect(() => {
+    if (drawStates && rest.current) {
+      ensureForcedStates()
+      setControl(stateTarget(rest.current))
+    }
+  }, [drawStates])
+  if (!item) {
+    return (
+      <pre role="alert" className="bench-error">
+        No story with id {id}
+      </pre>
+    )
+  }
+  const shown = control
+    ? forcedStates.filter(({ state }) => state !== "disabled" || "disabled" in control)
+    : []
+  const wide = story?.parameters.layout === "fullscreen"
+  return (
+    <figure className={cx("bench-embed", wide && "bench-embed-wide")} data-bench-story-embed={id}>
+      <figcaption className="bench-embed-name">{item.entry.name}</figcaption>
+      {story ? (
+        <StateErrorBoundary storyId={id}>
+          <div className="bench-embed-states">
+            <div className="bench-embed-state">
+              <div ref={rest} className="bench-embed-stage" data-bench-stage="">
+                <story.Component />
+              </div>
+              {shown.length > 0 ? <span className="bench-embed-state-name">Rest</span> : null}
+            </div>
+            {shown.map(({ name, state }) => (
+              <div key={name} className="bench-embed-state">
+                <StateCopy story={story} state={state} />
+                <span className="bench-embed-state-name">{name}</span>
+              </div>
+            ))}
+          </div>
+        </StateErrorBoundary>
+      ) : (
+        <span className="bench-muted">
+          This export isn&apos;t a story bench can draw: {item.entry.exportName}
+        </span>
+      )}
+    </figure>
+  )
+}
+
+// Pick the best story for anatomy using manifest/story metadata without pulling react-dom/server into the browser bundle.
+function selectAnatomyStory(states: ReadonlyArray<ResolvedStateItem>): ResolvedStory | undefined {
+  const resolvedStates = states.filter(
+    (item): item is ResolvedStateItem & { resolved: ResolvedStory } => item.resolved !== null
+  )
+  if (resolvedStates.length === 0) {
+    return undefined
+  }
+  const byTag = resolvedStates.find(
+    (item) => item.entry.tags.includes("anatomy") || item.resolved.tags.includes("anatomy")
+  )
+  if (byTag) {
+    return byTag.resolved
+  }
+  const byName = resolvedStates.find((item) => /^(?:anatomy|overview|default)$/i.test(item.entry.exportName))
+  return (byName ?? resolvedStates[0])?.resolved
+}
+
+// At the end of Composition, bench draws the anatomy of the component and its props.
+function Composition({
+  states,
+  props
+}: {
+  states: ReadonlyArray<ResolvedStateItem>
+  props: ComponentEntry["props"]
+}): ReactElement {
+  const first = selectAnatomyStory(states)
+  return (
+    <>
+      {first ? <Anatomy story={first} /> : null}
+      <ComponentPropsTable entries={props} />
+    </>
+  )
+}
+
+// Bench's drawing goes at the end of Composition, right before the heading of the section after it.
+const AFTER_COMPOSITION = MDX_DOC_SECTIONS[MDX_DOC_SECTIONS.indexOf("Composition") + 1]
+
+function ComponentPropsTable({ entries }: { entries: ComponentEntry["props"] }): ReactElement | null {
+  if (entries.length === 0) {
+    return null
+  }
+  return (
+    <section className="bench-section" aria-label="Props">
+      <table className="bench-table">
+        <thead>
+          <tr>
+            <th scope="col">Prop</th>
+            <th scope="col">Type</th>
+            <th scope="col">Required</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((prop) => (
+            <tr key={prop.name}>
+              <td>
+                <code>{prop.name}</code>
+              </td>
+              <td>
+                <code className="bench-muted">{prop.type}</code>
+              </td>
+              <td className="bench-muted">{prop.required ? "Yes" : "No"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
+export function PageDoc({ page }: { page: ViewerPage }): ReactElement {
+  return (
+    <article data-bench-page={page.slug} data-bench-chrome="" className="bench-doc">
+      <DocHeader eyebrow={page.group} title={page.title} lead={page.lead} />
+      <div className="bench-doc-body">
+        <page.Body />
+      </div>
+    </article>
+  )
+}
+
+type DocPageContextValue = {
+  readonly states: ReadonlyArray<ResolvedStateItem>
+  readonly props: ComponentEntry["props"]
+  readonly decorators: ReadonlyArray<ViewerDecorator>
+  readonly playgroundTarget: PlaygroundTarget | null
+}
+
+const EMPTY_DECORATORS: ReadonlyArray<ViewerDecorator> = []
+const DocPageContext = createContext<DocPageContextValue | null>(null)
+
+function MdxStory({ id }: { id: string }): ReactElement {
+  const ctx = useContext(DocPageContext)
+  if (!ctx) return <></>
+  return <StoryEmbed id={id} states={ctx.states} />
+}
+
+function MdxDo(props: ExampleProps): ReactElement {
+  return <Verdict kind="do" {...props} />
+}
+
+function MdxDont(props: ExampleProps): ReactElement {
+  return <Verdict kind="dont" {...props} />
+}
+
+function MdxExample({ children }: { children?: ReactNode }): ReactElement {
+  const ctx = useContext(DocPageContext)
+  return <Example decorators={ctx?.decorators ?? EMPTY_DECORATORS}>{children}</Example>
+}
+
+function MdxH1({ children }: { children?: ReactNode }): ReactElement {
+  const ctx = useContext(DocPageContext)
+  return (
+    <>
+      <h1>{children}</h1>
+      {ctx ? (
+        <Playground target={ctx.playgroundTarget} props={ctx.props} decorators={ctx.decorators} />
+      ) : null}
+    </>
+  )
+}
+
+function MdxH2({ children }: { children?: ReactNode }): ReactElement {
+  const ctx = useContext(DocPageContext)
+  if (ctx && children === AFTER_COMPOSITION) {
+    return (
+      <>
+        <Composition states={ctx.states} props={ctx.props} />
+        <h2>{children}</h2>
+      </>
+    )
+  }
+  return <h2>{children}</h2>
+}
+
+const MDX_COMPONENTS = {
+  Story: MdxStory,
+  Do: MdxDo,
+  Dont: MdxDont,
+  Example: MdxExample,
+  h1: MdxH1,
+  h2: MdxH2
+}
+
+export function ComponentDocPage({
+  component,
+  storyLoader,
+  decorators,
+  theme,
+  packageName,
+  docLoader
+}: {
+  component: ComponentEntry
+  storyLoader: (() => Promise<Record<string, StoryModuleValue>>) | undefined
+  decorators?: ReadonlyArray<ViewerDecorator>
+  theme: "system" | "light" | "dark"
+  packageName?: string
+  docLoader?: DocModuleLoader
+}): ReactElement {
+  const slug = componentRouteSlug(component)
+  const [docState, setDocState] = useState<
+    { file: string; Content: MdxContent } | { file: string; error: string } | null
+  >(null)
+
+  useEffect(() => {
+    let active = true
+    if (!docLoader || docModuleCache.has(component.storyFile)) {
+      return () => {
+        active = false
+      }
+    }
+    docLoader()
+      .then((mod) => {
+        docModuleCache.set(component.storyFile, mod.default)
+        if (active) {
+          setDocState({ file: component.storyFile, Content: mod.default })
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setDocState({
+            file: component.storyFile,
+            error: cause instanceof Error ? cause.message : String(cause)
+          })
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [component.storyFile, docLoader])
+
+  const cachedDoc = docModuleCache.get(component.storyFile)
+  const docError = docState?.file === component.storyFile && "error" in docState ? docState.error : undefined
+  const DocContent =
+    cachedDoc ??
+    (docState?.file === component.storyFile && "Content" in docState ? docState.Content : undefined)
+  const [loaded, setLoaded] = useState<LoadedComponentPage>(
+    () => resolveCachedPage(component, decorators) ?? { kind: "loading", slug }
+  )
+
+  useEffect(() => {
+    let active = true
+    if (!storyLoader) {
+      queueMicrotask(() => {
+        if (active) {
+          setLoaded({ kind: "error", slug, message: `No loader registered for ${component.storyFile}` })
+        }
+      })
+      return () => {
+        active = false
+      }
+    }
+
+    const cached = resolveCachedPage(component, decorators)
+    if (cached) {
+      queueMicrotask(() => {
+        if (active) {
+          setLoaded(cached)
+        }
+      })
+      return () => {
+        active = false
+      }
+    }
+
+    storyLoader()
+      .then((mod) => {
+        componentModuleCache.set(component.storyFile, mod)
+        if (!active) {
+          return
+        }
+        setLoaded({
+          kind: "ready",
+          slug,
+          component,
+          states: resolveStatesFromModule(component, mod, decorators)
+        })
+      })
+      .catch((cause: unknown) => {
+        if (!active) {
+          return
+        }
+        const message = cause instanceof Error ? cause.message : String(cause)
+        setLoaded({ kind: "error", slug, message })
+      })
+
+    return () => {
+      active = false
+    }
+  }, [component, decorators, slug, storyLoader])
+
+  const activePage = loaded.slug === slug ? loaded : (resolveCachedPage(component, decorators) ?? loaded)
+  const { category, label } = splitComponentTitle(
+    activePage.kind === "ready" ? activePage.component.title : component.title
+  )
+  const activeComponent = activePage.kind === "ready" ? activePage.component : component
+  const specifier =
+    packageName ??
+    (activeComponent.componentFile
+      ? `./${activeComponent.componentFile.replace(/\.[jt]sx?$/, "")}`
+      : undefined)
+  const importLine = specifier
+    ? activeComponent.componentFile
+      ? `import { ${activeComponent.name} } from "${specifier}";`
+      : `import "${specifier}";`
+    : null
+
+  const loadedModule = componentModuleCache.get(component.storyFile)
+  const playgroundTarget = loadedModule ? resolvePlaygroundTarget(loadedModule) : null
+  const activeStates = activePage.kind === "ready" ? activePage.states : undefined
+  const activeProps = activePage.kind === "ready" ? activePage.component.props : undefined
+  const docCtx = useMemo<DocPageContextValue | null>(() => {
+    if (!activeStates || !activeProps) return null
+    return {
+      states: activeStates,
+      props: activeProps,
+      decorators: decorators ?? EMPTY_DECORATORS,
+      playgroundTarget
+    }
+  }, [activeStates, activeProps, decorators, playgroundTarget])
+
+  if (activePage.kind === "loading" || (docLoader && !DocContent && !docError)) {
+    return (
+      <div data-bench-loading="true" data-bench-chrome="" className="bench-doc bench-status">
+        <span className="bench-muted">Loading…</span>
+      </div>
+    )
+  }
+
+  if (activePage.kind === "error") {
+    return (
+      <div data-bench-chrome="" className="bench-doc bench-status">
+        <pre role="alert" className="bench-error">
+          {activePage.message}
+        </pre>
+      </div>
+    )
+  }
+
+  if (docError) {
+    return (
+      <div data-bench-chrome="" className="bench-doc bench-status">
+        <pre role="alert" className="bench-error">
+          {docError}
+        </pre>
+      </div>
+    )
+  }
+
+  if (DocContent && docCtx) {
+    return (
+      <article data-bench-component-page={slug} data-bench-chrome="" className="bench-doc bench-mdx">
+        <p className="bench-eyebrow">{category}</p>
+        <DocPageContext.Provider value={docCtx}>
+          {createElement(DocContent, { components: MDX_COMPONENTS })}
+        </DocPageContext.Provider>
+      </article>
+    )
+  }
+
+  return (
+    <article data-bench-component-page={slug} data-bench-chrome="" className="bench-doc">
+      <DocHeader eyebrow={category} title={label}>
+        {importLine ? (
+          <pre className="bench-import">
+            <code>{importLine}</code>
+          </pre>
+        ) : null}
+      </DocHeader>
+      <div className="bench-doc-body">
+        <StateRows states={activePage.states} theme={theme} />
+        <ComponentPropsTable entries={activeComponent.props} />
+      </div>
+    </article>
+  )
+}

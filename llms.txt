@@ -1,0 +1,34 @@
+# @builtbyfriends/bench
+
+> Agent-first CSF 4 component workbench, zero-config CLI, Vite plugin, WebMCP viewer, and MCP server.
+
+## Install
+
+- Package: `bun add -D github:builtbyfriends/bwf-bench`
+- Agent skill: `npx skills add builtbyfriends/bwf-bench`
+
+## Docs & Skills
+
+- [README.md](./README.md): Quick start, config, and CLI reference
+- [SKILL.md](./SKILL.md): Agent workflow skill (discovery, verification loop, auditing)
+- [AGENTS.md](./AGENTS.md): Repository rules and contributor commands
+
+## Package Exports
+
+- `@builtbyfriends/bench`: `defineConfig`, CSF 4 helpers (`defineMain`, `definePreview`, `isCsfStory`)
+- `@builtbyfriends/bench/config`: `loadBenchConfig`, `findBenchConfigFile`, `findBenchSetupFile`
+- `@builtbyfriends/bench/vite`: `componentViewer` Vite plugin (serves `/manifest.json`, `/llms.txt`, `/component/<slug>.md`, virtual entry)
+- `@builtbyfriends/bench/viewer`: `ViewerApp`, `LiveDiffStage`, `benchAgent`, `connectBenchWebMcp`
+- `@builtbyfriends/bench/audit`: `auditDesignSystemUsage`, `renderAuditPlain`
+- `@builtbyfriends/bench/manifest`: `buildManifest`, `extractComponentProps`
+- `@builtbyfriends/bench/mcp`: `startStdioMcpServer`
+- `@builtbyfriends/bench/SKILL.md`: Bundled agent skill
+
+## Key CLI Commands
+
+- `bench dev [--port <n>] [--host <h>]`: Zero-config viewer dev server
+- `bench build [--out <dir>]`: Static viewer + `manifest.json` + `llms.txt` + component Markdown
+- `bench list --md` / `bench search <q> --md` / `bench show <Component> --md`
+- `bench verify --changed --responsive`: Light/dark runtime, axe-core a11y, and mobile/desktop overflow checks
+- `bench audit --path <dir>`: Scan app code for hardcoded hex colors and raw native controls
+- `bench mcp`: Start stdio MCP server

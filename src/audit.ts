@@ -1,0 +1,144 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { extname, join, relative, resolve } from "node:path"
+import type { ComponentManifest } from "./manifest.ts"
+
+export type AuditRuleId = "hardcoded-hex-color" | "raw-native-control"
+
+export type AuditIssue = {
+  file: string
+  line: number
+  rule: AuditRuleId
+  snippet: string
+  suggestion: string
+}
+
+export type AuditReport = {
+  rootDir: string
+  filesScanned: number
+  issueCount: number
+  issues: ReadonlyArray<AuditIssue>
+}
+
+const IGNORED_DIRS = new Set(["node_modules", ".git", "dist", "build", "out", "coverage", ".vite"])
+const HEX_COLOR_RE = /(?<![\w-])#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/
+const RAW_TAG_MAP: ReadonlyArray<{ tag: string; re: RegExp; componentHints: ReadonlyArray<string> }> = [
+  { tag: "button", re: /<button\b/, componentHints: ["Button"] },
+  { tag: "dialog", re: /<dialog\b/, componentHints: ["Dialog", "AlertDialog"] },
+  { tag: "select", re: /<select\b/, componentHints: ["Select"] },
+  {
+    tag: "input",
+    re: /<input\b/,
+    componentHints: ["TextField", "SearchField", "Input", "Checkbox", "Switch"]
+  }
+]
+
+function collectFiles(targetPath: string, out: Array<string>): void {
+  if (!existsSync(targetPath)) {
+    return
+  }
+  const stat = statSync(targetPath)
+  if (stat.isFile()) {
+    const ext = extname(targetPath)
+    if (
+      (ext === ".tsx" || ext === ".ts" || ext === ".css") &&
+      !targetPath.includes(".stories.") &&
+      !targetPath.includes(".test.") &&
+      !targetPath.includes(".spec.")
+    ) {
+      out.push(targetPath)
+    }
+    return
+  }
+  for (const entry of readdirSync(targetPath, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (!IGNORED_DIRS.has(entry.name)) {
+        collectFiles(join(targetPath, entry.name), out)
+      }
+      continue
+    }
+    collectFiles(join(targetPath, entry.name), out)
+  }
+}
+
+export function auditDesignSystemUsage(options: {
+  rootDir: string
+  manifest: ComponentManifest
+  paths?: ReadonlyArray<string>
+  packageName?: string
+}): AuditReport {
+  const absRoot = resolve(options.rootDir)
+  const scanRoots =
+    options.paths && options.paths.length > 0
+      ? options.paths.map((item) => resolve(absRoot, item))
+      : [resolve(absRoot, "src")]
+
+  const files: Array<string> = []
+  for (const scanRoot of scanRoots) {
+    collectFiles(scanRoot, files)
+  }
+
+  const knownComponents = new Set(options.manifest.components.map((component) => component.name))
+  const pkgLabel = options.packageName ? ` from "${options.packageName}"` : ""
+  const issues: Array<AuditIssue> = []
+
+  for (const file of files) {
+    const relPath = relative(absRoot, file).replaceAll("\\", "/")
+    const isTsx = file.endsWith(".tsx")
+    const lines = readFileSync(file, "utf8").split(/\r?\n/)
+
+    for (let index = 0; index < lines.length; index += 1) {
+      const lineText = lines[index] ?? ""
+      const trimmed = lineText.trim()
+      if (trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*")) {
+        continue
+      }
+
+      const hexMatch = HEX_COLOR_RE.exec(lineText)
+      if (hexMatch && !lineText.includes("url(") && !lineText.includes("data:image")) {
+        issues.push({
+          file: relPath,
+          line: index + 1,
+          rule: "hardcoded-hex-color",
+          snippet: trimmed.slice(0, 120),
+          suggestion: `Replace hardcoded color ${hexMatch[0]} with a design system CSS token.`
+        })
+      }
+
+      if (isTsx) {
+        for (const entry of RAW_TAG_MAP) {
+          if (!entry.re.test(lineText)) {
+            continue
+          }
+          const matches = entry.componentHints.filter((hint) => knownComponents.has(hint))
+          if (matches.length > 0) {
+            issues.push({
+              file: relPath,
+              line: index + 1,
+              rule: "raw-native-control",
+              snippet: trimmed.slice(0, 120),
+              suggestion: `Use ${matches.join(" or ")}${pkgLabel} instead of raw <${entry.tag}>.`
+            })
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    rootDir: absRoot,
+    filesScanned: files.length,
+    issueCount: issues.length,
+    issues
+  }
+}
+
+export function renderAuditPlain(report: AuditReport): string {
+  if (report.issues.length === 0) {
+    return `Audit clean (${report.filesScanned} files scanned, 0 issues).\n`
+  }
+  const lines = report.issues.map(
+    (issue) => `${issue.file}:${issue.line} [${issue.rule}] ${issue.suggestion}`
+  )
+  lines.push("", `Found ${report.issueCount} issue(s) across ${report.filesScanned} file(s).`)
+  return `${lines.join("\n")}\n`
+}

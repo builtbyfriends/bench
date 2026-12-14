@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bench": {
+      "command": "bunx",
+      "args": ["bench", "mcp"]
+    }
+  }
+}
