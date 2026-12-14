@@ -9,17 +9,59 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { z } from "zod";
-const configSchema = z.object({
-    title: z.string().optional(),
-    packageName: z.string().optional(),
-    stories: z.array(z.string()).optional(),
-    defaultLayout: z.enum(["padded", "centered", "fullscreen"]).optional(),
-    tokensManifest: z.string().optional(),
-    setup: z.string().optional(),
-    port: z.number().int().positive().optional(),
-    auditPaths: z.array(z.string()).optional()
-});
+function isStringArray(value) {
+    return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+function parseBenchConfig(raw, configFile) {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+        throw new Error(`Invalid Bench config in ${configFile}: expected an object`);
+    }
+    const obj = raw;
+    const out = {};
+    if (obj.title !== undefined) {
+        if (typeof obj.title !== "string")
+            throw new Error(`Invalid Bench config in ${configFile}: title must be a string`);
+        out.title = obj.title;
+    }
+    if (obj.packageName !== undefined) {
+        if (typeof obj.packageName !== "string")
+            throw new Error(`Invalid Bench config in ${configFile}: packageName must be a string`);
+        out.packageName = obj.packageName;
+    }
+    if (obj.stories !== undefined) {
+        if (!isStringArray(obj.stories))
+            throw new Error(`Invalid Bench config in ${configFile}: stories must be string[]`);
+        out.stories = obj.stories;
+    }
+    if (obj.defaultLayout !== undefined) {
+        if (obj.defaultLayout !== "padded" && obj.defaultLayout !== "centered" && obj.defaultLayout !== "fullscreen") {
+            throw new Error(`Invalid Bench config in ${configFile}: defaultLayout must be padded | centered | fullscreen`);
+        }
+        out.defaultLayout = obj.defaultLayout;
+    }
+    if (obj.tokensManifest !== undefined) {
+        if (typeof obj.tokensManifest !== "string")
+            throw new Error(`Invalid Bench config in ${configFile}: tokensManifest must be a string`);
+        out.tokensManifest = obj.tokensManifest;
+    }
+    if (obj.setup !== undefined) {
+        if (typeof obj.setup !== "string")
+            throw new Error(`Invalid Bench config in ${configFile}: setup must be a string`);
+        out.setup = obj.setup;
+    }
+    if (obj.port !== undefined) {
+        if (typeof obj.port !== "number" || !Number.isInteger(obj.port) || obj.port <= 0) {
+            throw new Error(`Invalid Bench config in ${configFile}: port must be a positive integer`);
+        }
+        out.port = obj.port;
+    }
+    if (obj.auditPaths !== undefined) {
+        if (!isStringArray(obj.auditPaths))
+            throw new Error(`Invalid Bench config in ${configFile}: auditPaths must be string[]`);
+        out.auditPaths = obj.auditPaths;
+    }
+    return out;
+}
 const CONFIG_CANDIDATES = [
     "bench.config.ts",
     "bench.config.mts",
@@ -44,10 +86,11 @@ function readPackageName(rootDir) {
         return undefined;
     }
     try {
-        const parsed = z
-            .object({ name: z.string().optional() })
-            .safeParse(JSON.parse(readFileSync(pkgPath, "utf8")));
-        return parsed.success ? parsed.data.name : undefined;
+        const parsed = JSON.parse(readFileSync(pkgPath, "utf8"));
+        if (typeof parsed === "object" && parsed !== null && "name" in parsed && typeof parsed.name === "string") {
+            return parsed.name;
+        }
+        return undefined;
     }
     catch {
         return undefined;
@@ -83,11 +126,7 @@ export async function loadBenchConfig(rootDir) {
         const rawValue = configFile.endsWith(".json")
             ? JSON.parse(readFileSync(configFile, "utf8"))
             : await import(__rewriteRelativeImportExtension(/* @vite-ignore */ pathToFileURL(configFile).href)).then((mod) => mod.default ?? mod);
-        const parsed = configSchema.safeParse(rawValue);
-        if (!parsed.success) {
-            throw new Error(`Invalid Bench config in ${configFile}: ${parsed.error.message}`);
-        }
-        rawConfig = parsed.data;
+        rawConfig = parseBenchConfig(rawValue, configFile);
     }
     const pkgName = readPackageName(absRoot);
     const setupFile = findBenchSetupFile(absRoot, rawConfig.setup);

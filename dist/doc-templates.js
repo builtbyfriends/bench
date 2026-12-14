@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { compileSync, createProcessor } from "@mdx-js/mdx";
-import { mdxOptions } from "./mdx-options.js";
+import { mdxCheckOptions } from "./mdx-check-options.js";
 import { MDX_DOC_SECTIONS } from "./doc-sections.js";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { extractComponentSurface } from "./agent-docs.js";
@@ -225,7 +225,7 @@ function checkMdxStructure(file, content, issues) {
         });
     }
     try {
-        const tree = createProcessor(mdxOptions).parse(content);
+        const tree = createProcessor(mdxCheckOptions).parse(content);
         const extras = [];
         const visit = (node) => {
             const isJsx = node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement";
@@ -258,7 +258,7 @@ function checkMdxStructure(file, content, issues) {
         // A doc that doesn't parse is reported by the compile step below.
     }
     try {
-        compileSync(content, mdxOptions);
+        compileSync(content, mdxCheckOptions);
     }
     catch (cause) {
         issues.push({

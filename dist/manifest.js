@@ -4,8 +4,6 @@ import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "oxc-parser";
-import { z } from "zod";
-const tokenObjectSchema = z.object({}).passthrough();
 export function slugify(input) {
     return input
         .trim()
@@ -87,8 +85,7 @@ function readStringLiteral(node) {
         return undefined;
     }
     if (node.type === "Literal") {
-        const parsed = z.string().safeParse(node.value);
-        return parsed.success ? parsed.data : undefined;
+        return typeof node.value === "string" ? node.value : undefined;
     }
     if (node.type === "TemplateLiteral" && node.quasis.length === 1 && node.expressions.length === 0) {
         return node.quasis[0]?.value.cooked ?? undefined;
@@ -828,51 +825,24 @@ function parseStoryFile(rootDir, filePath) {
         stories
     };
 }
-const compositionNodeSchema = z.lazy(() => z.object({
-    name: z.string(),
-    kind: z.enum(["component", "slot"]).optional(),
-    children: z.array(compositionNodeSchema)
-}));
-const cachedManifestSchema = z.object({
-    fingerprint: z.string(),
-    manifest: z.object({
-        generatedAt: z.string(),
-        rootDir: z.string(),
-        components: z.array(z.object({
-            name: z.string(),
-            title: z.string(),
-            storyFile: z.string(),
-            componentFile: z.string().optional(),
-            props: z.array(z.object({ name: z.string(), type: z.string(), required: z.boolean() })),
-            composition: z.array(compositionNodeSchema).optional(),
-            stories: z.array(z.object({
-                id: z.string(),
-                exportName: z.string(),
-                name: z.string(),
-                title: z.string(),
-                filePath: z.string(),
-                line: z.number(),
-                tags: z.array(z.string())
-            }))
-        })),
-        stories: z.array(z.object({
-            id: z.string(),
-            exportName: z.string(),
-            name: z.string(),
-            title: z.string(),
-            filePath: z.string(),
-            line: z.number(),
-            tags: z.array(z.string())
-        })),
-        tokens: z
-            .object({
-            path: z.string(),
-            topLevelKeys: z.array(z.string()),
-            rawJson: z.string()
-        })
-            .optional()
-    })
-});
+function isCachedManifestEnvelope(value, fingerprint) {
+    if (typeof value !== "object" || value === null) {
+        return false;
+    }
+    const record = value;
+    if (record.fingerprint !== fingerprint) {
+        return false;
+    }
+    const manifest = record.manifest;
+    if (typeof manifest !== "object" || manifest === null) {
+        return false;
+    }
+    const m = manifest;
+    return (typeof m.generatedAt === "string" &&
+        typeof m.rootDir === "string" &&
+        Array.isArray(m.components) &&
+        Array.isArray(m.stories));
+}
 function computeManifestFingerprint(rootDir, storyFiles, storyGlobs, tokensManifest) {
     const hash = createHash("sha1");
     hash.update(rootDir);
@@ -908,9 +878,9 @@ function readCachedManifest(cacheFile, fingerprint) {
         return undefined;
     }
     try {
-        const parsed = cachedManifestSchema.safeParse(JSON.parse(readFileSync(cacheFile, "utf8")));
-        if (parsed.success && parsed.data.fingerprint === fingerprint) {
-            return parsed.data.manifest;
+        const parsed = JSON.parse(readFileSync(cacheFile, "utf8"));
+        if (isCachedManifestEnvelope(parsed, fingerprint)) {
+            return parsed.manifest;
         }
     }
     catch (cause) {
@@ -948,11 +918,11 @@ export function buildManifest(options) {
         if (existsSync(tokenPath)) {
             const rawJson = readFileSync(tokenPath, "utf8");
             try {
-                const parsedTokens = tokenObjectSchema.safeParse(JSON.parse(rawJson));
-                if (parsedTokens.success) {
+                const parsedTokens = JSON.parse(rawJson);
+                if (typeof parsedTokens === "object" && parsedTokens !== null && !Array.isArray(parsedTokens)) {
                     manifest.tokens = {
                         path: options.tokensManifest,
-                        topLevelKeys: Object.keys(parsedTokens.data),
+                        topLevelKeys: Object.keys(parsedTokens),
                         rawJson
                     };
                 }

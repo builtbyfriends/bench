@@ -850,12 +850,12 @@ async function handlePixelDiff(rootDir, args) {
             ]
         });
     }
-    const [{ compareShotDirectories }, { renderDiffViewerHtml }] = await Promise.all([
+    const [{ compareShotDirectoriesAsync }, { renderDiffViewerHtml }] = await Promise.all([
         import("./pixel-diff.js"),
         import("./diff-viewer-html.js")
     ]);
     const outDir = resolve(rootDir, readFlag(args, "out") ?? join(tmpdir(), "bench-diff-report"));
-    const report = compareShotDirectories(resolve(rootDir, beforeDir), resolve(rootDir, afterDir), outDir);
+    const report = await compareShotDirectoriesAsync(resolve(rootDir, beforeDir), resolve(rootDir, afterDir), outDir);
     const htmlPath = join(outDir, "report.html");
     writeFileSync(htmlPath, renderDiffViewerHtml(report), "utf8");
     return okJson({ ...report, reportHtml: htmlPath });

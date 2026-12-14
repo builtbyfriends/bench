@@ -1,6 +1,6 @@
 import { createRequire } from "node:module"
 import { chromium } from "playwright"
-import type { Browser, Page } from "playwright"
+import type { Browser, BrowserContext, Page } from "playwright"
 
 const require = createRequire(import.meta.url)
 
@@ -242,8 +242,17 @@ declare global {
   }
 }
 
+type WarmPage = {
+  context: BrowserContext
+  page: Page
+  consoleErrors: Array<string>
+  pageErrors: Array<string>
+  axeLoaded: boolean
+}
+
 export class ViewerBrowserPool {
   private browserPromise: Promise<Browser> | null = null
+  private readonly warmPages = new Map<string, Array<WarmPage>>()
 
   private async getBrowser(): Promise<Browser> {
     if (!this.browserPromise) {
@@ -257,6 +266,7 @@ export class ViewerBrowserPool {
           browser.on("disconnected", () => {
             if (this.browserPromise === pending) {
               this.browserPromise = null
+              this.warmPages.clear()
             }
           })
           return browser
@@ -272,6 +282,59 @@ export class ViewerBrowserPool {
     return this.browserPromise
   }
 
+  private async acquireWarmPage(
+    key: string,
+    url: string,
+    options: { width: number; height: number; scale: number; theme: "light" | "dark"; storyId: string }
+  ): Promise<WarmPage> {
+    const bucket = this.warmPages.get(key)
+    const reused = bucket?.pop()
+    if (reused && !reused.page.isClosed()) {
+      reused.consoleErrors.length = 0
+      reused.pageErrors.length = 0
+      await reused.page.emulateMedia({ colorScheme: options.theme, reducedMotion: "reduce" })
+      await reused.page.evaluate(
+        ({ storyId, theme }) => {
+          window.__BENCH_STATE__ = { status: "loading", storyId }
+          window.postMessage({ type: "bench:select-story", storyId, theme }, window.location.origin)
+        },
+        { storyId: options.storyId, theme: options.theme }
+      )
+      return reused
+    }
+
+    const browser = await this.getBrowser()
+    const context = await browser.newContext({
+      viewport: { width: options.width, height: options.height },
+      deviceScaleFactor: options.scale,
+      colorScheme: options.theme,
+      reducedMotion: "reduce"
+    })
+    const consoleErrors: Array<string> = []
+    const pageErrors: Array<string> = []
+    const page = await context.newPage()
+    page.on("console", (message) => {
+      if (message.type() === "error") {
+        consoleErrors.push(message.text())
+      }
+    })
+    page.on("pageerror", (error) => {
+      pageErrors.push(error.message)
+    })
+    await page.goto(url, { waitUntil: "networkidle" })
+    return { context, page, consoleErrors, pageErrors, axeLoaded: false }
+  }
+
+  private releaseWarmPage(key: string, warm: WarmPage): void {
+    if (warm.page.isClosed()) {
+      void warm.context.close().catch(() => {})
+      return
+    }
+    const bucket = this.warmPages.get(key) ?? []
+    bucket.push(warm)
+    this.warmPages.set(key, bucket)
+  }
+
   async renderStory(options: RenderStoryOptions): Promise<RenderStoryResult> {
     const width = options.width ?? 1280
     const height = options.height ?? 800
@@ -281,40 +344,37 @@ export class ViewerBrowserPool {
     const crop: ScreenshotCrop = options.crop ?? "viewport"
     const base = options.viewerUrl.replace(/\/+$/, "")
     const url = `${base}/story/${encodeURIComponent(options.storyId)}?theme=${options.theme}`
+    const poolKey = `${base}|${width}x${height}@${scale}`
 
-    const browser = await this.getBrowser()
-    const context = await browser.newContext({
-      viewport: { width, height },
-      deviceScaleFactor: scale,
-      colorScheme: options.theme,
-      reducedMotion: "reduce"
+    const warm = await this.acquireWarmPage(poolKey, url, {
+      width,
+      height,
+      scale,
+      theme: options.theme,
+      storyId: options.storyId
     })
-
-    const consoleErrors: Array<string> = []
-    const pageErrors: Array<string> = []
+    const { page, consoleErrors, pageErrors } = warm
+    let healthy = false
 
     try {
-      const page = await context.newPage()
-      page.on("console", (message) => {
-        if (message.type() === "error") {
-          consoleErrors.push(message.text())
-        }
-      })
-      page.on("pageerror", (error) => {
-        pageErrors.push(error.message)
-      })
-
-      await page.goto(url, { waitUntil: "networkidle" })
       await page.waitForFunction(
-        () => {
+        (targetStoryId) => {
           const state = window.__BENCH_STATE__
-          return state?.status === "ready" || state?.status === "error"
+          return (
+            state?.storyId === targetStoryId &&
+            (state.status === "ready" || state.status === "error")
+          )
         },
-        null,
+        options.storyId,
         { timeout: 15_000 }
       )
 
-      await page.evaluate(() => document.fonts.ready)
+      await page.evaluate(
+        () =>
+          document.fonts.ready.then(
+            () => new Promise<void>((resolveFrame) => requestAnimationFrame(() => resolveFrame()))
+          )
+      )
 
       const viewerState = await page.evaluate(() => {
         const state = window.__BENCH_STATE__
@@ -382,8 +442,11 @@ export class ViewerBrowserPool {
       }
 
       if (options.includeA11y) {
-        const axePath = require.resolve("axe-core")
-        await page.addScriptTag({ path: axePath })
+        if (!warm.axeLoaded) {
+          const axePath = require.resolve("axe-core")
+          await page.addScriptTag({ path: axePath })
+          warm.axeLoaded = true
+        }
         result.a11yViolations = await page.evaluate(async (): Promise<Array<AxeViolationSummary>> => {
           const report = await window.axe?.run()
           if (!report) {
@@ -404,13 +467,24 @@ export class ViewerBrowserPool {
         })
       }
 
+      healthy = true
       return result
     } finally {
-      await context.close()
+      if (healthy) {
+        this.releaseWarmPage(poolKey, warm)
+      } else {
+        await warm.context.close().catch(() => {})
+      }
     }
   }
 
   async close(): Promise<void> {
+    for (const bucket of this.warmPages.values()) {
+      for (const warm of bucket) {
+        await warm.context.close().catch(() => {})
+      }
+    }
+    this.warmPages.clear()
     const pending = this.browserPromise
     if (!pending) {
       return

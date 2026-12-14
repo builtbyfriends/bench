@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { compileSync, createProcessor } from "@mdx-js/mdx"
-import { mdxOptions } from "./mdx-options.ts"
+import { mdxCheckOptions } from "./mdx-check-options.ts"
 import { MDX_DOC_SECTIONS } from "./doc-sections.ts"
 import { basename, dirname, extname, join, relative, resolve } from "node:path"
 import { extractComponentSurface } from "./agent-docs.ts"
@@ -412,7 +412,7 @@ function checkMdxStructure(file: string, content: string, issues: Array<DocValid
       children?: Array<Node>
       position?: { start: { line: number } }
     }
-    const tree = createProcessor(mdxOptions).parse(content) as Node
+    const tree = createProcessor(mdxCheckOptions).parse(content) as Node
     const extras: Array<string> = []
     const visit = (node: Node): void => {
       const isJsx = node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement"
@@ -449,7 +449,7 @@ function checkMdxStructure(file: string, content: string, issues: Array<DocValid
     // A doc that doesn't parse is reported by the compile step below.
   }
   try {
-    compileSync(content, mdxOptions)
+    compileSync(content, mdxCheckOptions)
   } catch (cause: unknown) {
     issues.push({
       file,

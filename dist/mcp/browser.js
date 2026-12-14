@@ -137,6 +137,7 @@ export async function encodeScreenshotBuffer(pngBuffer, format = "png", quality 
 }
 export class ViewerBrowserPool {
     browserPromise = null;
+    warmPages = new Map();
     async getBrowser() {
         if (!this.browserPromise) {
             // BENCH_CHROMIUM points at a Chromium build when Playwright's own download is missing.
@@ -149,6 +150,7 @@ export class ViewerBrowserPool {
                 browser.on("disconnected", () => {
                     if (this.browserPromise === pending) {
                         this.browserPromise = null;
+                        this.warmPages.clear();
                     }
                 });
                 return browser;
@@ -163,6 +165,49 @@ export class ViewerBrowserPool {
         }
         return this.browserPromise;
     }
+    async acquireWarmPage(key, url, options) {
+        const bucket = this.warmPages.get(key);
+        const reused = bucket?.pop();
+        if (reused && !reused.page.isClosed()) {
+            reused.consoleErrors.length = 0;
+            reused.pageErrors.length = 0;
+            await reused.page.emulateMedia({ colorScheme: options.theme, reducedMotion: "reduce" });
+            await reused.page.evaluate(({ storyId, theme }) => {
+                window.__BENCH_STATE__ = { status: "loading", storyId };
+                window.postMessage({ type: "bench:select-story", storyId, theme }, window.location.origin);
+            }, { storyId: options.storyId, theme: options.theme });
+            return reused;
+        }
+        const browser = await this.getBrowser();
+        const context = await browser.newContext({
+            viewport: { width: options.width, height: options.height },
+            deviceScaleFactor: options.scale,
+            colorScheme: options.theme,
+            reducedMotion: "reduce"
+        });
+        const consoleErrors = [];
+        const pageErrors = [];
+        const page = await context.newPage();
+        page.on("console", (message) => {
+            if (message.type() === "error") {
+                consoleErrors.push(message.text());
+            }
+        });
+        page.on("pageerror", (error) => {
+            pageErrors.push(error.message);
+        });
+        await page.goto(url, { waitUntil: "networkidle" });
+        return { context, page, consoleErrors, pageErrors, axeLoaded: false };
+    }
+    releaseWarmPage(key, warm) {
+        if (warm.page.isClosed()) {
+            void warm.context.close().catch(() => { });
+            return;
+        }
+        const bucket = this.warmPages.get(key) ?? [];
+        bucket.push(warm);
+        this.warmPages.set(key, bucket);
+    }
     async renderStory(options) {
         const width = options.width ?? 1280;
         const height = options.height ?? 800;
@@ -172,31 +217,23 @@ export class ViewerBrowserPool {
         const crop = options.crop ?? "viewport";
         const base = options.viewerUrl.replace(/\/+$/, "");
         const url = `${base}/story/${encodeURIComponent(options.storyId)}?theme=${options.theme}`;
-        const browser = await this.getBrowser();
-        const context = await browser.newContext({
-            viewport: { width, height },
-            deviceScaleFactor: scale,
-            colorScheme: options.theme,
-            reducedMotion: "reduce"
+        const poolKey = `${base}|${width}x${height}@${scale}`;
+        const warm = await this.acquireWarmPage(poolKey, url, {
+            width,
+            height,
+            scale,
+            theme: options.theme,
+            storyId: options.storyId
         });
-        const consoleErrors = [];
-        const pageErrors = [];
+        const { page, consoleErrors, pageErrors } = warm;
+        let healthy = false;
         try {
-            const page = await context.newPage();
-            page.on("console", (message) => {
-                if (message.type() === "error") {
-                    consoleErrors.push(message.text());
-                }
-            });
-            page.on("pageerror", (error) => {
-                pageErrors.push(error.message);
-            });
-            await page.goto(url, { waitUntil: "networkidle" });
-            await page.waitForFunction(() => {
+            await page.waitForFunction((targetStoryId) => {
                 const state = window.__BENCH_STATE__;
-                return state?.status === "ready" || state?.status === "error";
-            }, null, { timeout: 15_000 });
-            await page.evaluate(() => document.fonts.ready);
+                return (state?.storyId === targetStoryId &&
+                    (state.status === "ready" || state.status === "error"));
+            }, options.storyId, { timeout: 15_000 });
+            await page.evaluate(() => document.fonts.ready.then(() => new Promise((resolveFrame) => requestAnimationFrame(() => resolveFrame()))));
             const viewerState = await page.evaluate(() => {
                 const state = window.__BENCH_STATE__;
                 return {
@@ -251,8 +288,11 @@ export class ViewerBrowserPool {
                 result.ariaSnapshot = await page.locator("body").ariaSnapshot();
             }
             if (options.includeA11y) {
-                const axePath = require.resolve("axe-core");
-                await page.addScriptTag({ path: axePath });
+                if (!warm.axeLoaded) {
+                    const axePath = require.resolve("axe-core");
+                    await page.addScriptTag({ path: axePath });
+                    warm.axeLoaded = true;
+                }
                 result.a11yViolations = await page.evaluate(async () => {
                     const report = await window.axe?.run();
                     if (!report) {
@@ -272,13 +312,25 @@ export class ViewerBrowserPool {
                     }));
                 });
             }
+            healthy = true;
             return result;
         }
         finally {
-            await context.close();
+            if (healthy) {
+                this.releaseWarmPage(poolKey, warm);
+            }
+            else {
+                await warm.context.close().catch(() => { });
+            }
         }
     }
     async close() {
+        for (const bucket of this.warmPages.values()) {
+            for (const warm of bucket) {
+                await warm.context.close().catch(() => { });
+            }
+        }
+        this.warmPages.clear();
         const pending = this.browserPromise;
         if (!pending) {
             return;

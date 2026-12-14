@@ -76,7 +76,10 @@ declare global {
 }
 export declare class ViewerBrowserPool {
     private browserPromise;
+    private readonly warmPages;
     private getBrowser;
+    private acquireWarmPage;
+    private releaseWarmPage;
     renderStory(options: RenderStoryOptions): Promise<RenderStoryResult>;
     close(): Promise<void>;
 }

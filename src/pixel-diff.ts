@@ -64,22 +64,30 @@ function padImageData(png: PNG, targetWidth: number, targetHeight: number): Uint
   return padded
 }
 
+function readPngDimensions(png: Buffer): { width: number; height: number } | null {
+  // Standard PNG signature (8 bytes) + IHDR length/type (8 bytes) + width (4 bytes) + height (4 bytes).
+  if (png.length >= 24 && png[0] === 0x89 && png[1] === 0x50 && png[2] === 0x4e && png[3] === 0x47) {
+    return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
+  }
+  return null
+}
+
 export function diffPngBuffers(
   beforePng: Buffer,
   afterPng: Buffer,
   options: PixelDiffOptions = {}
 ): PngDiffResult {
   if (Buffer.compare(beforePng, afterPng) === 0) {
-    const decoded = PNG.sync.read(beforePng)
-    const totalPixels = decoded.width * decoded.height
+    const dims = readPngDimensions(beforePng) ?? PNG.sync.read(beforePng)
+    const totalPixels = dims.width * dims.height
     return {
       identical: true,
-      width: decoded.width,
-      height: decoded.height,
-      beforeWidth: decoded.width,
-      beforeHeight: decoded.height,
-      afterWidth: decoded.width,
-      afterHeight: decoded.height,
+      width: dims.width,
+      height: dims.height,
+      beforeWidth: dims.width,
+      beforeHeight: dims.height,
+      afterWidth: dims.width,
+      afterHeight: dims.height,
       diffPixels: 0,
       totalPixels,
       diffRatio: 0
@@ -231,6 +239,123 @@ export function compareShotDirectories(
 
     entries.push(entry)
   }
+
+  entries.sort((a, b) => b.diffRatio - a.diffRatio || a.key.localeCompare(b.key))
+
+  return {
+    generatedAt: new Date().toISOString(),
+    durationMs: Math.round(performance.now() - started),
+    totalChecked: entries.length,
+    changedCount: entries.filter((item) => item.status === "changed").length,
+    addedCount: entries.filter((item) => item.status === "added").length,
+    removedCount: entries.filter((item) => item.status === "removed").length,
+    unchangedCount: entries.filter((item) => item.status === "unchanged").length,
+    entries
+  }
+}
+
+/** Native SIMD (sharp) + parallel directory diff for `bench pixel-diff`. */
+export async function compareShotDirectoriesAsync(
+  beforeDir: string,
+  afterDir: string,
+  outDir: string,
+  options: PixelDiffOptions = {}
+): Promise<PixelDiffReport> {
+  const started = performance.now()
+  const beforeFiles = listPngFiles(beforeDir)
+  const afterFiles = listPngFiles(afterDir)
+  const allNames = [...new Set([...beforeFiles.keys(), ...afterFiles.keys()])].toSorted()
+
+  const resolvedOut = resolve(outDir)
+  mkdirSync(resolvedOut, { recursive: true })
+  const { default: sharp } = await import("sharp")
+
+  const entries = (
+    await Promise.all(
+      allNames.map(async (fileName): Promise<VisualDiffEntry | null> => {
+        const { key, storyId, theme } = parseShotKey(fileName)
+        const beforePath = beforeFiles.get(fileName)
+        const afterPath = afterFiles.get(fileName)
+
+        if (!beforePath && afterPath) {
+          return { key, storyId, theme, status: "added", diffPixels: 0, totalPixels: 0, diffRatio: 1, afterPath }
+        }
+        if (beforePath && !afterPath) {
+          return { key, storyId, theme, status: "removed", diffPixels: 0, totalPixels: 0, diffRatio: 1, beforePath }
+        }
+        if (!beforePath || !afterPath) {
+          return null
+        }
+
+        const beforeBuf = readFileSync(beforePath)
+        const afterBuf = readFileSync(afterPath)
+        if (Buffer.compare(beforeBuf, afterBuf) === 0) {
+          const dims = readPngDimensions(beforeBuf) ?? PNG.sync.read(beforeBuf)
+          return {
+            key,
+            storyId,
+            theme,
+            status: "unchanged",
+            diffPixels: 0,
+            totalPixels: dims.width * dims.height,
+            diffRatio: 0,
+            width: dims.width,
+            height: dims.height,
+            beforePath,
+            afterPath
+          }
+        }
+
+        const [beforeRaw, afterRaw] = await Promise.all([
+          sharp(beforeBuf).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
+          sharp(afterBuf).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+        ])
+        const width = Math.max(beforeRaw.info.width, afterRaw.info.width)
+        const height = Math.max(beforeRaw.info.height, afterRaw.info.height)
+        const padRaw = (data: Buffer, w: number, h: number): Uint8Array => {
+          if (w === width && h === height) {
+            return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+          }
+          const padded = new Uint8Array(width * height * 4)
+          for (let y = 0; y < h; y += 1) {
+            padded.set(data.subarray(y * w * 4, (y + 1) * w * 4), y * width * 4)
+          }
+          return padded
+        }
+        const diffData = new Uint8Array(width * height * 4)
+        const diffPixels = pixelmatch(
+          padRaw(beforeRaw.data, beforeRaw.info.width, beforeRaw.info.height),
+          padRaw(afterRaw.data, afterRaw.info.width, afterRaw.info.height),
+          diffData,
+          width,
+          height,
+          { threshold: options.threshold ?? 0.1, includeAA: options.includeAA ?? false }
+        )
+        const totalPixels = width * height
+        const diffRatio = totalPixels > 0 ? diffPixels / totalPixels : 0
+        const entry: VisualDiffEntry = {
+          key,
+          storyId,
+          theme,
+          status: diffPixels === 0 ? "unchanged" : "changed",
+          diffPixels,
+          totalPixels,
+          diffRatio,
+          width,
+          height,
+          beforePath,
+          afterPath
+        }
+        if (diffPixels > 0) {
+          const diffPath = join(resolvedOut, `${key}.diff.png`)
+          const encoded = await sharp(diffData, { raw: { width, height, channels: 4 } }).png().toBuffer()
+          writeFileSync(diffPath, encoded)
+          entry.diffPath = diffPath
+        }
+        return entry
+      })
+    )
+  ).filter((entry): entry is VisualDiffEntry => entry !== null)
 
   entries.sort((a, b) => b.diffRatio - a.diffRatio || a.key.localeCompare(b.key))
 
