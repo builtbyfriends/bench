@@ -39,7 +39,7 @@ Every story and doc title must belong to one of these canonical layers (ordered 
 - `Blocks/<Name>` — pseudo-reusable, usually domain-specific compositions of components and primitives (e.g. `Action Bar`, `Composer`, `Comment`)
 - `Examples/<Name>` *(optional)* — puts previous layers together in situ for reference; does not export reusable components and does not require a component `.mdx` doc
 
-Data-fetching features belong in the application, not in Bench. `bench check-docs` and `bench new` reject non-canonical top-level categories (`INVALID_CATEGORY`).
+Data-fetching features belong in the application, not in Bench. `bench check-docs` and `bench new` reject non-canonical top-level categories (`INVALID_CATEGORY`). Use the bundled `bench-categorize` skill to audit and recategorize existing components.
 
 ## Agent-First Component API Design
 
