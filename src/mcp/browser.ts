@@ -1,7 +1,6 @@
 import { createRequire } from "node:module"
 import { chromium } from "playwright"
 import type { Browser, Page } from "playwright"
-import sharp from "sharp"
 
 const require = createRequire(import.meta.url)
 
@@ -216,17 +215,15 @@ export async function encodeScreenshotBuffer(
   format: ScreenshotFormat = "png",
   quality = 90
 ): Promise<Buffer> {
+  if (format === "png") {
+    return pngBuffer
+  }
+  const { default: sharp } = await import("sharp")
   const clampedQuality = Math.min(Math.max(Math.round(quality), 1), 100)
   if (format === "webp") {
     return sharp(pngBuffer).webp({ quality: clampedQuality, effort: 4 }).toBuffer()
   }
-  if (format === "jpeg") {
-    return sharp(pngBuffer).jpeg({ quality: clampedQuality, mozjpeg: true }).toBuffer()
-  }
-  if (clampedQuality >= 100) {
-    return pngBuffer
-  }
-  return sharp(pngBuffer).png({ compressionLevel: 6, quality: clampedQuality }).toBuffer()
+  return sharp(pngBuffer).jpeg({ quality: clampedQuality, mozjpeg: true }).toBuffer()
 }
 
 declare global {

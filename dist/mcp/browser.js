@@ -1,6 +1,5 @@
 import { createRequire } from "node:module";
 import { chromium } from "playwright";
-import sharp from "sharp";
 const require = createRequire(import.meta.url);
 // Content a story hides by accident: an element that clips vertically (overflow hidden or clip) while its content
 // runs more than 24px past its bottom, such as a board drawn at a fixed height that is too short for its rows.
@@ -126,17 +125,15 @@ export function screenshotExtensionFor(format) {
     return format === "jpeg" ? "jpg" : format;
 }
 export async function encodeScreenshotBuffer(pngBuffer, format = "png", quality = 90) {
+    if (format === "png") {
+        return pngBuffer;
+    }
+    const { default: sharp } = await import("sharp");
     const clampedQuality = Math.min(Math.max(Math.round(quality), 1), 100);
     if (format === "webp") {
         return sharp(pngBuffer).webp({ quality: clampedQuality, effort: 4 }).toBuffer();
     }
-    if (format === "jpeg") {
-        return sharp(pngBuffer).jpeg({ quality: clampedQuality, mozjpeg: true }).toBuffer();
-    }
-    if (clampedQuality >= 100) {
-        return pngBuffer;
-    }
-    return sharp(pngBuffer).png({ compressionLevel: 6, quality: clampedQuality }).toBuffer();
+    return sharp(pngBuffer).jpeg({ quality: clampedQuality, mozjpeg: true }).toBuffer();
 }
 export class ViewerBrowserPool {
     browserPromise = null;

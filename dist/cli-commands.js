@@ -1,20 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { z } from "zod";
-import { generateAgentDocs, renderComponentDoc, renderLlmsIndex, renderSearchMarkdown, searchComponents } from "./agent-docs.js";
-import { auditDesignSystemUsage, renderAuditPlain } from "./audit.js";
-import { findChangedStoriesAgainstGit } from "./changed.js";
-import { loadBenchConfig } from "./config.js";
-import { diffAgainstGitBase } from "./diff.js";
-import { renderDiffViewerHtml } from "./diff-viewer-html.js";
-import { DEFAULT_DISCOVERABILITY_MODEL, loadDiscoverabilityScenarios, renderDiscoverabilityMarkdown, runDiscoverabilityEval } from "./discoverability-eval.js";
-import { checkProjectDocs, scaffoldComponentDocs } from "./doc-templates.js";
-import { buildStaticBench, startBenchDevServer, startEphemeralViewerServer } from "./ephemeral-server.js";
-import { buildManifest } from "./manifest.js";
-import { blockingA11yViolations, screenshotExtensionFor, ViewerBrowserPool } from "./mcp/browser.js";
-import { startStdioMcpServer } from "./mcp/server.js";
-import { compareShotDirectories } from "./pixel-diff.js";
 const ROOT_HELP = [
     "bench — agent-first CLI for CSF 4 components (no dev server required).",
     "",
@@ -340,7 +326,7 @@ function formatShowPlain(component) {
     }
     return `${lines.join("\n")}\n`;
 }
-function handleList(rootDir, manifest, args) {
+async function handleList(rootDir, manifest, args) {
     const filter = readFlag(args, "filter")?.trim().toLowerCase();
     const includeTokens = hasFlag(args, "--tokens");
     const filtered = manifest.components.filter((component) => !filter ||
@@ -349,6 +335,7 @@ function handleList(rootDir, manifest, args) {
         component.stories.some((story) => story.id.toLowerCase().includes(filter)));
     if (hasFlag(args, "--md", "--mdx")) {
         const format = hasFlag(args, "--mdx") ? "mdx" : "md";
+        const { renderLlmsIndex } = await import("./agent-docs.js");
         return {
             exitCode: 0,
             stdout: renderLlmsIndex(rootDir, { ...manifest, components: filtered }, format),
@@ -396,7 +383,7 @@ function showSingleJson(rootDir, match, includeSource) {
     }
     return data;
 }
-function handleShow(rootDir, manifest, args) {
+async function handleShow(rootDir, manifest, args) {
     const queries = allPositionals(args);
     if (queries.length === 0) {
         return failJson({
@@ -424,6 +411,7 @@ function handleShow(rootDir, manifest, args) {
     const maxSourceLines = hasFlag(args, "--full-source") ? undefined : 60;
     if (hasFlag(args, "--md", "--mdx")) {
         const format = hasFlag(args, "--mdx") ? "mdx" : "md";
+        const { renderComponentDoc } = await import("./agent-docs.js");
         const docs = matches.map((match) => renderComponentDoc(rootDir, match, { includeSource, format, maxSourceLines }));
         return { exitCode: 0, stdout: docs.join("\n---\n\n"), stderr: "" };
     }
@@ -496,7 +484,25 @@ async function runInspect(pool, viewerUrl, storyId, args) {
             ]
         });
 }
+async function mapConcurrent(items, concurrency, worker) {
+    const results = new Array(items.length);
+    let nextIndex = 0;
+    const runWorker = async () => {
+        while (nextIndex < items.length) {
+            const current = nextIndex;
+            nextIndex += 1;
+            const item = items[current];
+            if (item !== undefined) {
+                results[current] = await worker(item, current);
+            }
+        }
+    };
+    const count = Math.max(1, Math.min(concurrency, items.length));
+    await Promise.all(Array.from({ length: count }, () => runWorker()));
+    return results;
+}
 async function runRender(pool, viewerUrl, storyId, outDir, args) {
+    const { screenshotExtensionFor } = await import("./mcp/browser.js");
     const rawTheme = readFlag(args, "theme");
     const themes = rawTheme === "both" ? ["light", "dark"] : [rawTheme === "dark" ? "dark" : "light"];
     const rawFormat = readFlag(args, "format");
@@ -536,31 +542,34 @@ async function runRender(pool, viewerUrl, storyId, outDir, args) {
     });
 }
 async function runVerify(pool, viewerUrl, storyId, outDir, responsive = false) {
-    const light = await pool.renderStory({
-        viewerUrl,
-        storyId,
-        theme: "light",
-        includeScreenshot: true,
-        includeA11y: true
-    });
-    const dark = await pool.renderStory({
-        viewerUrl,
-        storyId,
-        theme: "dark",
-        includeScreenshot: true,
-        includeA11y: true
-    });
-    const mobile = responsive
-        ? await pool.renderStory({
+    const { blockingA11yViolations } = await import("./mcp/browser.js");
+    const [light, dark, mobile] = await Promise.all([
+        pool.renderStory({
             viewerUrl,
             storyId,
             theme: "light",
-            width: 390,
-            height: 844,
-            includeScreenshot: false,
-            includeA11y: false
-        })
-        : null;
+            includeScreenshot: true,
+            includeA11y: true
+        }),
+        pool.renderStory({
+            viewerUrl,
+            storyId,
+            theme: "dark",
+            includeScreenshot: true,
+            includeA11y: true
+        }),
+        responsive
+            ? pool.renderStory({
+                viewerUrl,
+                storyId,
+                theme: "light",
+                width: 390,
+                height: 844,
+                includeScreenshot: false,
+                includeA11y: false
+            })
+            : Promise.resolve(null)
+    ]);
     const savedFiles = [];
     for (const item of [light, dark]) {
         if (item.screenshotBase64) {
@@ -643,6 +652,10 @@ async function handleBrowserCommand(command, rootDir, args) {
         });
     }
     const explicitUrl = readFlag(args, "url");
+    const [{ startEphemeralViewerServer }, { ViewerBrowserPool }] = await Promise.all([
+        import("./ephemeral-server.js"),
+        import("./mcp/browser.js")
+    ]);
     const ephemeral = explicitUrl ? null : await startEphemeralViewerServer(rootDir);
     const viewerUrl = explicitUrl ?? ephemeral?.url ?? "";
     const pool = new ViewerBrowserPool();
@@ -657,14 +670,23 @@ async function handleBrowserCommand(command, rootDir, args) {
         }
         if (verifyAll || verifyChanged) {
             const base = readFlag(args, "base") ?? "HEAD";
-            const config = verifyAll ? await loadBenchConfig(rootDir) : null;
-            const stories = verifyAll
-                ? buildManifest({
+            let stories;
+            if (verifyAll) {
+                const [{ loadBenchConfig }, { buildManifest }] = await Promise.all([
+                    import("./config.js"),
+                    import("./manifest.js")
+                ]);
+                const config = await loadBenchConfig(rootDir);
+                stories = buildManifest({
                     rootDir,
-                    storyGlobs: config?.stories,
-                    tokensManifest: config?.tokensManifest
-                }).stories
-                : findChangedStoriesAgainstGit(rootDir, base).affectedStories;
+                    storyGlobs: config.stories,
+                    tokensManifest: config.tokensManifest
+                }).stories;
+            }
+            else {
+                const { findChangedStoriesAgainstGit } = await import("./changed.js");
+                stories = findChangedStoriesAgainstGit(rootDir, base).affectedStories;
+            }
             if (stories.length === 0) {
                 return okJson({
                     all: verifyAll,
@@ -676,15 +698,14 @@ async function handleBrowserCommand(command, rootDir, args) {
                     results: []
                 });
             }
-            const results = [];
-            for (const story of stories) {
+            const results = await mapConcurrent(stories, 4, async (story) => {
                 const res = await runVerify(pool, viewerUrl, story.id, outDir, responsive);
-                results.push({
+                return {
                     storyId: story.id,
                     passed: res.exitCode === 0,
                     ...(res.exitCode === 0 ? {} : { error: res.stdout.trim() })
-                });
-            }
+                };
+            });
             const failed = results.filter((item) => !item.passed).length;
             const summary = {
                 all: verifyAll,
@@ -710,27 +731,14 @@ async function handleBrowserCommand(command, rootDir, args) {
         }
     }
 }
-const batchStepSchema = z.object({
-    storyId: z.string(),
-    theme: z.enum(["light", "dark"]).optional(),
-    width: z.number().int().positive().optional(),
-    height: z.number().int().positive().optional(),
-    expect: z
-        .object({
-        ok: z.boolean().optional(),
-        maxBlockingA11y: z.number().int().nonnegative().optional(),
-        overflowX: z.boolean().optional()
-    })
-        .optional()
-});
-function evaluateBatchStep(step, rendered) {
+function evaluateBatchStep(step, rendered, countBlockingA11y) {
     const diffs = [];
     const expectedOk = step.expect?.ok ?? true;
     if (rendered.ok !== expectedOk) {
         diffs.push(`ok: expected ${String(expectedOk)}, got ${String(rendered.ok)}`);
     }
     if (step.expect?.maxBlockingA11y !== undefined) {
-        const count = blockingA11yViolations(rendered).length;
+        const count = countBlockingA11y(rendered);
         if (count > step.expect.maxBlockingA11y) {
             diffs.push(`blockingA11y: expected <= ${String(step.expect.maxBlockingA11y)}, got ${String(count)}`);
         }
@@ -760,6 +768,20 @@ async function handleBatch(rootDir, args) {
             suggestions: ["Run `bench snapshot | bench batch -`."]
         });
     }
+    const { z } = await import("zod");
+    const batchStepSchema = z.object({
+        storyId: z.string(),
+        theme: z.enum(["light", "dark"]).optional(),
+        width: z.number().int().positive().optional(),
+        height: z.number().int().positive().optional(),
+        expect: z
+            .object({
+            ok: z.boolean().optional(),
+            maxBlockingA11y: z.number().int().nonnegative().optional(),
+            overflowX: z.boolean().optional()
+        })
+            .optional()
+    });
     const rawText = sourceArg === "-" ? readFileSync(0, "utf8") : readFileSync(resolve(rootDir, sourceArg), "utf8");
     const steps = [];
     const lines = rawText.split(/\r?\n/);
@@ -781,12 +803,15 @@ async function handleBatch(rootDir, args) {
         }
     }
     const explicitUrl = readFlag(args, "url");
+    const [{ startEphemeralViewerServer }, { blockingA11yViolations, ViewerBrowserPool }] = await Promise.all([
+        import("./ephemeral-server.js"),
+        import("./mcp/browser.js")
+    ]);
     const ephemeral = explicitUrl ? null : await startEphemeralViewerServer(rootDir);
     const viewerUrl = explicitUrl ?? ephemeral?.url ?? "";
     const pool = new ViewerBrowserPool();
     try {
-        const results = [];
-        for (const step of steps) {
+        const results = await mapConcurrent(steps, 4, async (step) => {
             const theme = step.theme ?? "light";
             const rendered = await pool.renderStory({
                 viewerUrl,
@@ -796,9 +821,9 @@ async function handleBatch(rootDir, args) {
                 height: step.height,
                 includeA11y: step.expect?.maxBlockingA11y !== undefined
             });
-            const diffs = evaluateBatchStep(step, rendered);
-            results.push({ storyId: step.storyId, theme, pass: diffs.length === 0, diffs });
-        }
+            const diffs = evaluateBatchStep(step, rendered, (r) => blockingA11yViolations(r).length);
+            return { storyId: step.storyId, theme, pass: diffs.length === 0, diffs };
+        });
         const failed = results.filter((item) => !item.pass).length;
         return {
             exitCode: failed === 0 ? 0 : 1,
@@ -813,7 +838,7 @@ async function handleBatch(rootDir, args) {
         }
     }
 }
-function handlePixelDiff(rootDir, args) {
+async function handlePixelDiff(rootDir, args) {
     const beforeDir = readFlag(args, "before");
     const afterDir = readFlag(args, "after");
     if (!beforeDir || !afterDir) {
@@ -825,13 +850,17 @@ function handlePixelDiff(rootDir, args) {
             ]
         });
     }
+    const [{ compareShotDirectories }, { renderDiffViewerHtml }] = await Promise.all([
+        import("./pixel-diff.js"),
+        import("./diff-viewer-html.js")
+    ]);
     const outDir = resolve(rootDir, readFlag(args, "out") ?? join(tmpdir(), "bench-diff-report"));
     const report = compareShotDirectories(resolve(rootDir, beforeDir), resolve(rootDir, afterDir), outDir);
     const htmlPath = join(outDir, "report.html");
     writeFileSync(htmlPath, renderDiffViewerHtml(report), "utf8");
     return okJson({ ...report, reportHtml: htmlPath });
 }
-function handleSearch(rootDir, manifest, argv) {
+async function handleSearch(rootDir, manifest, argv) {
     const query = firstPositional(argv);
     if (!query) {
         return failJson({
@@ -840,6 +869,7 @@ function handleSearch(rootDir, manifest, argv) {
             suggestions: ['Example: `bench search "confirm dialog" --md`']
         });
     }
+    const { renderSearchMarkdown, searchComponents } = await import("./agent-docs.js");
     const limit = parsePositiveNumber(readFlag(argv, "limit"), 10);
     const matches = searchComponents(rootDir, manifest, query, limit);
     if (hasFlag(argv, "--md", "--plain")) {
@@ -847,7 +877,8 @@ function handleSearch(rootDir, manifest, argv) {
     }
     return okJson({ query, total: matches.length, matches });
 }
-function handleCheckDocs(rootDir, manifest, argv) {
+async function handleCheckDocs(rootDir, manifest, argv) {
+    const { checkProjectDocs } = await import("./doc-templates.js");
     const report = checkProjectDocs(rootDir, manifest, {
         docsDir: readFlag(argv, "docs-dir") ?? "docs",
         allowMissing: hasFlag(argv, "--allow-missing")
@@ -867,6 +898,10 @@ function handleCheckDocs(rootDir, manifest, argv) {
     };
 }
 async function handleManifestCommand(rootDir, tokensManifest, command, argv) {
+    const [{ loadBenchConfig }, { buildManifest }] = await Promise.all([
+        import("./config.js"),
+        import("./manifest.js")
+    ]);
     const config = await loadBenchConfig(rootDir);
     const manifest = buildManifest({
         rootDir,
@@ -883,6 +918,7 @@ async function handleManifestCommand(rootDir, tokensManifest, command, argv) {
         return handleShow(rootDir, manifest, argv);
     }
     if (command === "docs") {
+        const { generateAgentDocs } = await import("./agent-docs.js");
         const outDir = readFlag(argv, "out") ?? "docs";
         const format = hasFlag(argv, "--mdx") || readFlag(argv, "format") === "mdx" ? "mdx" : "md";
         return okJson(generateAgentDocs(rootDir, manifest, outDir, format));
@@ -904,7 +940,7 @@ async function handleManifestCommand(rootDir, tokensManifest, command, argv) {
     }
     return okJson(manifest);
 }
-function handleNew(ctx) {
+async function handleNew(ctx) {
     const name = firstPositional(ctx.argv);
     if (!name) {
         return failJson({
@@ -915,6 +951,7 @@ function handleNew(ctx) {
     }
     const format = readFlag(ctx.argv, "format") === "md" || hasFlag(ctx.argv, "--md") ? "md" : "mdx";
     try {
+        const { scaffoldComponentDocs } = await import("./doc-templates.js");
         const result = scaffoldComponentDocs(ctx.rootDir, {
             name,
             title: readFlag(ctx.argv, "title"),
@@ -934,7 +971,8 @@ function handleNew(ctx) {
         });
     }
 }
-function handleChanged(ctx) {
+async function handleChanged(ctx) {
+    const { findChangedStoriesAgainstGit } = await import("./changed.js");
     const result = findChangedStoriesAgainstGit(ctx.rootDir, readFlag(ctx.argv, "base") ?? "HEAD");
     if (hasFlag(ctx.argv, "--plain")) {
         const lines = result.affectedStories.map((story) => `${story.id}  (${story.filePath}:${story.line})`);
@@ -958,6 +996,7 @@ async function handleEval(ctx) {
         });
     }
     try {
+        const { DEFAULT_DISCOVERABILITY_MODEL, loadDiscoverabilityScenarios, renderDiscoverabilityMarkdown, runDiscoverabilityEval } = await import("./discoverability-eval.js");
         const scenarios = loadDiscoverabilityScenarios(resolve(ctx.rootDir, scenariosArg));
         const apiKey = process.env.AI_GATEWAY_API_KEY;
         const summary = await runDiscoverabilityEval({
@@ -1002,6 +1041,7 @@ async function handleEval(ctx) {
     }
 }
 async function handleDev(ctx) {
+    const { startBenchDevServer } = await import("./ephemeral-server.js");
     const portRaw = readFlag(ctx.argv, "port");
     const port = portRaw ? Number(portRaw) : undefined;
     const host = readFlag(ctx.argv, "host");
@@ -1019,11 +1059,13 @@ async function handleDev(ctx) {
     return { exitCode: 0, stdout: "", stderr: "" };
 }
 async function handleBuild(ctx) {
+    const { buildStaticBench } = await import("./ephemeral-server.js");
     const outDir = readFlag(ctx.argv, "out") ?? "dist/bench";
     const builtPath = await buildStaticBench(ctx.rootDir, outDir);
     return okJson({ outDir: builtPath });
 }
 async function handleAudit(ctx) {
+    const [{ loadBenchConfig }, { buildManifest }, { auditDesignSystemUsage, renderAuditPlain }] = await Promise.all([import("./config.js"), import("./manifest.js"), import("./audit.js")]);
     const config = await loadBenchConfig(ctx.rootDir);
     const manifest = buildManifest({
         rootDir: ctx.rootDir,
@@ -1058,13 +1100,23 @@ const COMMAND_HANDLERS = new Map([
     ["agent-init", (ctx) => handleAgentInit(ctx.rootDir, ctx.argv)],
     ["new", handleNew],
     ["eval", handleEval],
-    ["diff", (ctx) => okJson(diffAgainstGitBase(ctx.rootDir, readFlag(ctx.argv, "base") ?? "HEAD"))],
+    [
+        "diff",
+        async (ctx) => {
+            const { diffAgainstGitBase } = await import("./diff.js");
+            return okJson(diffAgainstGitBase(ctx.rootDir, readFlag(ctx.argv, "base") ?? "HEAD"));
+        }
+    ],
     ["changed", handleChanged],
     ["pixel-diff", (ctx) => handlePixelDiff(ctx.rootDir, ctx.argv)],
     ["batch", (ctx) => handleBatch(ctx.rootDir, ctx.argv)],
     [
         "mcp",
         async (ctx) => {
+            const [{ loadBenchConfig }, { startStdioMcpServer }] = await Promise.all([
+                import("./config.js"),
+                import("./mcp/server.js")
+            ]);
             const config = await loadBenchConfig(ctx.rootDir);
             await startStdioMcpServer({
                 rootDir: ctx.rootDir,

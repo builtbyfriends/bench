@@ -1,34 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { z } from "zod"
-import {
-  generateAgentDocs,
-  renderComponentDoc,
-  renderLlmsIndex,
-  renderSearchMarkdown,
-  searchComponents
-} from "./agent-docs.ts"
 import type { DocFormat } from "./agent-docs.ts"
-import { auditDesignSystemUsage, renderAuditPlain } from "./audit.ts"
-import { findChangedStoriesAgainstGit } from "./changed.ts"
-import { loadBenchConfig } from "./config.ts"
-import { diffAgainstGitBase } from "./diff.ts"
-import { renderDiffViewerHtml } from "./diff-viewer-html.ts"
-import {
-  DEFAULT_DISCOVERABILITY_MODEL,
-  loadDiscoverabilityScenarios,
-  renderDiscoverabilityMarkdown,
-  runDiscoverabilityEval
-} from "./discoverability-eval.ts"
-import { checkProjectDocs, scaffoldComponentDocs } from "./doc-templates.ts"
-import { buildStaticBench, startBenchDevServer, startEphemeralViewerServer } from "./ephemeral-server.ts"
-import { buildManifest } from "./manifest.ts"
 import type { ComponentEntry, ComponentManifest, CompositionNode } from "./manifest.ts"
-import { blockingA11yViolations, screenshotExtensionFor, ViewerBrowserPool } from "./mcp/browser.ts"
-import type { RenderStoryResult, ScreenshotCrop, ScreenshotFormat } from "./mcp/browser.ts"
-import { startStdioMcpServer } from "./mcp/server.ts"
-import { compareShotDirectories } from "./pixel-diff.ts"
+import type {
+  RenderStoryResult,
+  ScreenshotCrop,
+  ScreenshotFormat,
+  ViewerBrowserPool
+} from "./mcp/browser.ts"
 
 export type CliResult = {
   exitCode: 0 | 1
@@ -393,7 +373,11 @@ type ListCommandData = {
   tokens?: ComponentManifest["tokens"]
 }
 
-function handleList(rootDir: string, manifest: ComponentManifest, args: ReadonlyArray<string>): CliResult {
+async function handleList(
+  rootDir: string,
+  manifest: ComponentManifest,
+  args: ReadonlyArray<string>
+): Promise<CliResult> {
   const filter = readFlag(args, "filter")?.trim().toLowerCase()
   const includeTokens = hasFlag(args, "--tokens")
 
@@ -407,6 +391,7 @@ function handleList(rootDir: string, manifest: ComponentManifest, args: Readonly
 
   if (hasFlag(args, "--md", "--mdx")) {
     const format: DocFormat = hasFlag(args, "--mdx") ? "mdx" : "md"
+    const { renderLlmsIndex } = await import("./agent-docs.ts")
     return {
       exitCode: 0,
       stdout: renderLlmsIndex(rootDir, { ...manifest, components: filtered }, format),
@@ -468,7 +453,11 @@ function showSingleJson(
   return data
 }
 
-function handleShow(rootDir: string, manifest: ComponentManifest, args: ReadonlyArray<string>): CliResult {
+async function handleShow(
+  rootDir: string,
+  manifest: ComponentManifest,
+  args: ReadonlyArray<string>
+): Promise<CliResult> {
   const queries = allPositionals(args)
   if (queries.length === 0) {
     return failJson({
@@ -499,6 +488,7 @@ function handleShow(rootDir: string, manifest: ComponentManifest, args: Readonly
 
   if (hasFlag(args, "--md", "--mdx")) {
     const format: DocFormat = hasFlag(args, "--mdx") ? "mdx" : "md"
+    const { renderComponentDoc } = await import("./agent-docs.ts")
     const docs = matches.map((match) =>
       renderComponentDoc(rootDir, match, { includeSource, format, maxSourceLines })
     )
@@ -586,6 +576,28 @@ async function runInspect(
       })
 }
 
+async function mapConcurrent<T, R>(
+  items: ReadonlyArray<T>,
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<Array<R>> {
+  const results = new Array<R>(items.length)
+  let nextIndex = 0
+  const runWorker = async (): Promise<void> => {
+    while (nextIndex < items.length) {
+      const current = nextIndex
+      nextIndex += 1
+      const item = items[current]
+      if (item !== undefined) {
+        results[current] = await worker(item, current)
+      }
+    }
+  }
+  const count = Math.max(1, Math.min(concurrency, items.length))
+  await Promise.all(Array.from({ length: count }, () => runWorker()))
+  return results
+}
+
 async function runRender(
   pool: ViewerBrowserPool,
   viewerUrl: string,
@@ -593,6 +605,7 @@ async function runRender(
   outDir: string,
   args: ReadonlyArray<string>
 ): Promise<CliResult> {
+  const { screenshotExtensionFor } = await import("./mcp/browser.ts")
   const rawTheme = readFlag(args, "theme")
   const themes: ReadonlyArray<"light" | "dark"> =
     rawTheme === "both" ? ["light", "dark"] : [rawTheme === "dark" ? "dark" : "light"]
@@ -642,31 +655,34 @@ async function runVerify(
   outDir: string,
   responsive = false
 ): Promise<CliResult> {
-  const light = await pool.renderStory({
-    viewerUrl,
-    storyId,
-    theme: "light",
-    includeScreenshot: true,
-    includeA11y: true
-  })
-  const dark = await pool.renderStory({
-    viewerUrl,
-    storyId,
-    theme: "dark",
-    includeScreenshot: true,
-    includeA11y: true
-  })
-  const mobile = responsive
-    ? await pool.renderStory({
-        viewerUrl,
-        storyId,
-        theme: "light",
-        width: 390,
-        height: 844,
-        includeScreenshot: false,
-        includeA11y: false
-      })
-    : null
+  const { blockingA11yViolations } = await import("./mcp/browser.ts")
+  const [light, dark, mobile] = await Promise.all([
+    pool.renderStory({
+      viewerUrl,
+      storyId,
+      theme: "light",
+      includeScreenshot: true,
+      includeA11y: true
+    }),
+    pool.renderStory({
+      viewerUrl,
+      storyId,
+      theme: "dark",
+      includeScreenshot: true,
+      includeA11y: true
+    }),
+    responsive
+      ? pool.renderStory({
+          viewerUrl,
+          storyId,
+          theme: "light",
+          width: 390,
+          height: 844,
+          includeScreenshot: false,
+          includeA11y: false
+        })
+      : Promise.resolve(null)
+  ])
   const savedFiles: Array<string> = []
   for (const item of [light, dark]) {
     if (item.screenshotBase64) {
@@ -758,6 +774,10 @@ async function handleBrowserCommand(
   }
 
   const explicitUrl = readFlag(args, "url")
+  const [{ startEphemeralViewerServer }, { ViewerBrowserPool }] = await Promise.all([
+    import("./ephemeral-server.ts"),
+    import("./mcp/browser.ts")
+  ])
   const ephemeral = explicitUrl ? null : await startEphemeralViewerServer(rootDir)
   const viewerUrl = explicitUrl ?? ephemeral?.url ?? ""
   const pool = new ViewerBrowserPool()
@@ -773,14 +793,22 @@ async function handleBrowserCommand(
     }
     if (verifyAll || verifyChanged) {
       const base = readFlag(args, "base") ?? "HEAD"
-      const config = verifyAll ? await loadBenchConfig(rootDir) : null
-      const stories = verifyAll
-        ? buildManifest({
-            rootDir,
-            storyGlobs: config?.stories,
-            tokensManifest: config?.tokensManifest
-          }).stories
-        : findChangedStoriesAgainstGit(rootDir, base).affectedStories
+      let stories: ReadonlyArray<{ id: string }>
+      if (verifyAll) {
+        const [{ loadBenchConfig }, { buildManifest }] = await Promise.all([
+          import("./config.ts"),
+          import("./manifest.ts")
+        ])
+        const config = await loadBenchConfig(rootDir)
+        stories = buildManifest({
+          rootDir,
+          storyGlobs: config.stories,
+          tokensManifest: config.tokensManifest
+        }).stories
+      } else {
+        const { findChangedStoriesAgainstGit } = await import("./changed.ts")
+        stories = findChangedStoriesAgainstGit(rootDir, base).affectedStories
+      }
       if (stories.length === 0) {
         return okJson({
           all: verifyAll,
@@ -792,15 +820,14 @@ async function handleBrowserCommand(
           results: []
         })
       }
-      const results: Array<{ storyId: string; passed: boolean; error?: string }> = []
-      for (const story of stories) {
+      const results = await mapConcurrent(stories, 4, async (story) => {
         const res = await runVerify(pool, viewerUrl, story.id, outDir, responsive)
-        results.push({
+        return {
           storyId: story.id,
           passed: res.exitCode === 0,
           ...(res.exitCode === 0 ? {} : { error: res.stdout.trim() })
-        })
-      }
+        }
+      })
       const failed = results.filter((item) => !item.passed).length
       const summary = {
         all: verifyAll,
@@ -826,30 +853,32 @@ async function handleBrowserCommand(
   }
 }
 
-const batchStepSchema = z.object({
-  storyId: z.string(),
-  theme: z.enum(["light", "dark"]).optional(),
-  width: z.number().int().positive().optional(),
-  height: z.number().int().positive().optional(),
-  expect: z
-    .object({
-      ok: z.boolean().optional(),
-      maxBlockingA11y: z.number().int().nonnegative().optional(),
-      overflowX: z.boolean().optional()
-    })
-    .optional()
-})
+type BatchStep = {
+  storyId: string
+  theme?: "light" | "dark" | undefined
+  width?: number | undefined
+  height?: number | undefined
+  expect?:
+    | {
+        ok?: boolean | undefined
+        maxBlockingA11y?: number | undefined
+        overflowX?: boolean | undefined
+      }
+    | undefined
+}
 
-type BatchStep = z.infer<typeof batchStepSchema>
-
-function evaluateBatchStep(step: BatchStep, rendered: RenderStoryResult): Array<string> {
+function evaluateBatchStep(
+  step: BatchStep,
+  rendered: RenderStoryResult,
+  countBlockingA11y: (result: RenderStoryResult) => number
+): Array<string> {
   const diffs: Array<string> = []
   const expectedOk = step.expect?.ok ?? true
   if (rendered.ok !== expectedOk) {
     diffs.push(`ok: expected ${String(expectedOk)}, got ${String(rendered.ok)}`)
   }
   if (step.expect?.maxBlockingA11y !== undefined) {
-    const count = blockingA11yViolations(rendered).length
+    const count = countBlockingA11y(rendered)
     if (count > step.expect.maxBlockingA11y) {
       diffs.push(`blockingA11y: expected <= ${String(step.expect.maxBlockingA11y)}, got ${String(count)}`)
     }
@@ -885,6 +914,21 @@ async function handleBatch(rootDir: string, args: ReadonlyArray<string>): Promis
     })
   }
 
+  const { z } = await import("zod")
+  const batchStepSchema = z.object({
+    storyId: z.string(),
+    theme: z.enum(["light", "dark"]).optional(),
+    width: z.number().int().positive().optional(),
+    height: z.number().int().positive().optional(),
+    expect: z
+      .object({
+        ok: z.boolean().optional(),
+        maxBlockingA11y: z.number().int().nonnegative().optional(),
+        overflowX: z.boolean().optional()
+      })
+      .optional()
+  })
+
   const rawText =
     sourceArg === "-" ? readFileSync(0, "utf8") : readFileSync(resolve(rootDir, sourceArg), "utf8")
   const steps: Array<BatchStep> = []
@@ -907,18 +951,16 @@ async function handleBatch(rootDir: string, args: ReadonlyArray<string>): Promis
   }
 
   const explicitUrl = readFlag(args, "url")
+  const [{ startEphemeralViewerServer }, { blockingA11yViolations, ViewerBrowserPool }] = await Promise.all([
+    import("./ephemeral-server.ts"),
+    import("./mcp/browser.ts")
+  ])
   const ephemeral = explicitUrl ? null : await startEphemeralViewerServer(rootDir)
   const viewerUrl = explicitUrl ?? ephemeral?.url ?? ""
   const pool = new ViewerBrowserPool()
 
   try {
-    const results: Array<{
-      storyId: string
-      theme: "light" | "dark"
-      pass: boolean
-      diffs: ReadonlyArray<string>
-    }> = []
-    for (const step of steps) {
+    const results = await mapConcurrent(steps, 4, async (step) => {
       const theme = step.theme ?? "light"
       const rendered = await pool.renderStory({
         viewerUrl,
@@ -928,9 +970,9 @@ async function handleBatch(rootDir: string, args: ReadonlyArray<string>): Promis
         height: step.height,
         includeA11y: step.expect?.maxBlockingA11y !== undefined
       })
-      const diffs = evaluateBatchStep(step, rendered)
-      results.push({ storyId: step.storyId, theme, pass: diffs.length === 0, diffs })
-    }
+      const diffs = evaluateBatchStep(step, rendered, (r) => blockingA11yViolations(r).length)
+      return { storyId: step.storyId, theme, pass: diffs.length === 0, diffs }
+    })
 
     const failed = results.filter((item) => !item.pass).length
     return {
@@ -946,7 +988,7 @@ async function handleBatch(rootDir: string, args: ReadonlyArray<string>): Promis
   }
 }
 
-function handlePixelDiff(rootDir: string, args: ReadonlyArray<string>): CliResult {
+async function handlePixelDiff(rootDir: string, args: ReadonlyArray<string>): Promise<CliResult> {
   const beforeDir = readFlag(args, "before")
   const afterDir = readFlag(args, "after")
   if (!beforeDir || !afterDir) {
@@ -958,6 +1000,10 @@ function handlePixelDiff(rootDir: string, args: ReadonlyArray<string>): CliResul
       ]
     })
   }
+  const [{ compareShotDirectories }, { renderDiffViewerHtml }] = await Promise.all([
+    import("./pixel-diff.ts"),
+    import("./diff-viewer-html.ts")
+  ])
   const outDir = resolve(rootDir, readFlag(args, "out") ?? join(tmpdir(), "bench-diff-report"))
   const report = compareShotDirectories(resolve(rootDir, beforeDir), resolve(rootDir, afterDir), outDir)
   const htmlPath = join(outDir, "report.html")
@@ -965,7 +1011,11 @@ function handlePixelDiff(rootDir: string, args: ReadonlyArray<string>): CliResul
   return okJson({ ...report, reportHtml: htmlPath })
 }
 
-function handleSearch(rootDir: string, manifest: ComponentManifest, argv: ReadonlyArray<string>): CliResult {
+async function handleSearch(
+  rootDir: string,
+  manifest: ComponentManifest,
+  argv: ReadonlyArray<string>
+): Promise<CliResult> {
   const query = firstPositional(argv)
   if (!query) {
     return failJson({
@@ -974,6 +1024,7 @@ function handleSearch(rootDir: string, manifest: ComponentManifest, argv: Readon
       suggestions: ['Example: `bench search "confirm dialog" --md`']
     })
   }
+  const { renderSearchMarkdown, searchComponents } = await import("./agent-docs.ts")
   const limit = parsePositiveNumber(readFlag(argv, "limit"), 10)
   const matches = searchComponents(rootDir, manifest, query, limit)
   if (hasFlag(argv, "--md", "--plain")) {
@@ -982,11 +1033,12 @@ function handleSearch(rootDir: string, manifest: ComponentManifest, argv: Readon
   return okJson({ query, total: matches.length, matches })
 }
 
-function handleCheckDocs(
+async function handleCheckDocs(
   rootDir: string,
   manifest: ComponentManifest,
   argv: ReadonlyArray<string>
-): CliResult {
+): Promise<CliResult> {
+  const { checkProjectDocs } = await import("./doc-templates.ts")
   const report = checkProjectDocs(rootDir, manifest, {
     docsDir: readFlag(argv, "docs-dir") ?? "docs",
     allowMissing: hasFlag(argv, "--allow-missing")
@@ -1014,6 +1066,10 @@ async function handleManifestCommand(
   command: string,
   argv: ReadonlyArray<string>
 ): Promise<CliResult> {
+  const [{ loadBenchConfig }, { buildManifest }] = await Promise.all([
+    import("./config.ts"),
+    import("./manifest.ts")
+  ])
   const config = await loadBenchConfig(rootDir)
   const manifest = buildManifest({
     rootDir,
@@ -1030,6 +1086,7 @@ async function handleManifestCommand(
     return handleShow(rootDir, manifest, argv)
   }
   if (command === "docs") {
+    const { generateAgentDocs } = await import("./agent-docs.ts")
     const outDir = readFlag(argv, "out") ?? "docs"
     const format: DocFormat = hasFlag(argv, "--mdx") || readFlag(argv, "format") === "mdx" ? "mdx" : "md"
     return okJson(generateAgentDocs(rootDir, manifest, outDir, format))
@@ -1060,7 +1117,7 @@ type CommandContext = {
 
 type CommandHandler = (ctx: CommandContext) => Promise<CliResult> | CliResult
 
-function handleNew(ctx: CommandContext): CliResult {
+async function handleNew(ctx: CommandContext): Promise<CliResult> {
   const name = firstPositional(ctx.argv)
   if (!name) {
     return failJson({
@@ -1071,6 +1128,7 @@ function handleNew(ctx: CommandContext): CliResult {
   }
   const format: DocFormat = readFlag(ctx.argv, "format") === "md" || hasFlag(ctx.argv, "--md") ? "md" : "mdx"
   try {
+    const { scaffoldComponentDocs } = await import("./doc-templates.ts")
     const result = scaffoldComponentDocs(ctx.rootDir, {
       name,
       title: readFlag(ctx.argv, "title"),
@@ -1090,7 +1148,8 @@ function handleNew(ctx: CommandContext): CliResult {
   }
 }
 
-function handleChanged(ctx: CommandContext): CliResult {
+async function handleChanged(ctx: CommandContext): Promise<CliResult> {
+  const { findChangedStoriesAgainstGit } = await import("./changed.ts")
   const result = findChangedStoriesAgainstGit(ctx.rootDir, readFlag(ctx.argv, "base") ?? "HEAD")
   if (hasFlag(ctx.argv, "--plain")) {
     const lines = result.affectedStories.map((story) => `${story.id}  (${story.filePath}:${story.line})`)
@@ -1116,6 +1175,12 @@ async function handleEval(ctx: CommandContext): Promise<CliResult> {
   }
 
   try {
+    const {
+      DEFAULT_DISCOVERABILITY_MODEL,
+      loadDiscoverabilityScenarios,
+      renderDiscoverabilityMarkdown,
+      runDiscoverabilityEval
+    } = await import("./discoverability-eval.ts")
     const scenarios = loadDiscoverabilityScenarios(resolve(ctx.rootDir, scenariosArg))
     const apiKey = process.env.AI_GATEWAY_API_KEY
     const summary = await runDiscoverabilityEval({
@@ -1163,6 +1228,7 @@ async function handleEval(ctx: CommandContext): Promise<CliResult> {
 }
 
 async function handleDev(ctx: CommandContext): Promise<CliResult> {
+  const { startBenchDevServer } = await import("./ephemeral-server.ts")
   const portRaw = readFlag(ctx.argv, "port")
   const port = portRaw ? Number(portRaw) : undefined
   const host = readFlag(ctx.argv, "host")
@@ -1181,12 +1247,15 @@ async function handleDev(ctx: CommandContext): Promise<CliResult> {
 }
 
 async function handleBuild(ctx: CommandContext): Promise<CliResult> {
+  const { buildStaticBench } = await import("./ephemeral-server.ts")
   const outDir = readFlag(ctx.argv, "out") ?? "dist/bench"
   const builtPath = await buildStaticBench(ctx.rootDir, outDir)
   return okJson({ outDir: builtPath })
 }
 
 async function handleAudit(ctx: CommandContext): Promise<CliResult> {
+  const [{ loadBenchConfig }, { buildManifest }, { auditDesignSystemUsage, renderAuditPlain }] =
+    await Promise.all([import("./config.ts"), import("./manifest.ts"), import("./audit.ts")])
   const config = await loadBenchConfig(ctx.rootDir)
   const manifest = buildManifest({
     rootDir: ctx.rootDir,
@@ -1222,13 +1291,23 @@ const COMMAND_HANDLERS = new Map<string, CommandHandler>([
   ["agent-init", (ctx) => handleAgentInit(ctx.rootDir, ctx.argv)],
   ["new", handleNew],
   ["eval", handleEval],
-  ["diff", (ctx) => okJson(diffAgainstGitBase(ctx.rootDir, readFlag(ctx.argv, "base") ?? "HEAD"))],
+  [
+    "diff",
+    async (ctx) => {
+      const { diffAgainstGitBase } = await import("./diff.ts")
+      return okJson(diffAgainstGitBase(ctx.rootDir, readFlag(ctx.argv, "base") ?? "HEAD"))
+    }
+  ],
   ["changed", handleChanged],
   ["pixel-diff", (ctx) => handlePixelDiff(ctx.rootDir, ctx.argv)],
   ["batch", (ctx) => handleBatch(ctx.rootDir, ctx.argv)],
   [
     "mcp",
     async (ctx) => {
+      const [{ loadBenchConfig }, { startStdioMcpServer }] = await Promise.all([
+        import("./config.ts"),
+        import("./mcp/server.ts")
+      ])
       const config = await loadBenchConfig(ctx.rootDir)
       await startStdioMcpServer({
         rootDir: ctx.rootDir,

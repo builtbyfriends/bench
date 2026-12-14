@@ -99,6 +99,7 @@
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/viewer/theme.css src/viewer/viewer.css dist/viewer/ && chmod +x dist/cli.js",
+    "build:binary": "bun build src/cli.ts --compile --bytecode --minify --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/bench-bin",
     "example": "bun dist/cli.js dev --root examples/design-system",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
