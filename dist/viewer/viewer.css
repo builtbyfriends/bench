@@ -590,12 +590,19 @@ body,
 
   .bench-anatomy-stage {
     display: flex;
+    flex: 1 1 280px;
     align-items: center;
+    inline-size: 100%;
     min-inline-size: min(240px, 100%);
     max-inline-size: 100%;
     overflow-x: auto;
     justify-content: safe center;
     padding: 64px var(--bench-space-10) 64px 80px;
+  }
+
+  .bench-anatomy-stage > * {
+    min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .bench-anatomy-key {

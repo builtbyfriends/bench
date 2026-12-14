@@ -322,8 +322,12 @@ function selectAnatomyStory(states: ReadonlyArray<ResolvedStateItem>): ResolvedS
   if (byTag) {
     return byTag.resolved
   }
-  const byName = resolvedStates.find((item) => /^(?:anatomy|overview|default)$/i.test(item.entry.exportName))
-  return (byName ?? resolvedStates[0])?.resolved
+  const candidates = resolvedStates.filter((item) => item.resolved.parameters.layout !== "fullscreen")
+  if (candidates.length === 0) {
+    return undefined
+  }
+  const byName = candidates.find((item) => /^(?:anatomy|overview|default)$/i.test(item.entry.exportName))
+  return (byName ?? candidates[0])?.resolved
 }
 
 // At the end of Composition, bench draws the anatomy of the component and its props.
