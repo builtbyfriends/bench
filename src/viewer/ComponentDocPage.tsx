@@ -463,6 +463,64 @@ const MDX_COMPONENTS = {
   h2: MdxH2
 }
 
+function isExampleCategory(title: string): boolean {
+  const { category } = splitComponentTitle(title)
+  return category === "Examples" || category.startsWith("Examples / ")
+}
+
+function ExampleStandalonePage({
+  slug,
+  states
+}: {
+  slug: string
+  states: ReadonlyArray<ResolvedStateItem>
+}): ReactElement {
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const active =
+    states.find((item) => item.entry.id === selectedId) ?? states[0] ?? null
+
+  return (
+    <div data-bench-example-page={slug} className="bench-example-standalone">
+      {states.length > 1 ? (
+        <div
+          data-bench-chrome=""
+          role="tablist"
+          aria-label="Example views"
+          className="bench-example-switcher"
+        >
+          {states.map((item) => {
+            const isSelected = active?.entry.id === item.entry.id
+            return (
+              <button
+                key={item.entry.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                data-selected={isSelected ? "true" : undefined}
+                className="bench-example-tab"
+                onClick={() => setSelectedId(item.entry.id)}
+              >
+                {item.entry.name}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
+      <div data-bench-stage="true" className="bench-example-stage">
+        {active?.resolved ? (
+          <StateErrorBoundary key={active.entry.id} storyId={active.entry.id}>
+            {createElement(active.resolved.Component)}
+          </StateErrorBoundary>
+        ) : (
+          <div className="bench-status">
+            <span className="bench-muted">No story exported for this example.</span>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function ComponentDocPage({
   component,
   components = EMPTY_COMPONENTS,
@@ -481,6 +539,8 @@ export function ComponentDocPage({
   docLoader?: DocModuleLoader | undefined
 }): ReactElement {
   const slug = componentRouteSlug(component)
+  const isExample = isExampleCategory(component.title)
+  const effectiveDocLoader = isExample ? undefined : docLoader
   const [explicitPlaygroundSlug, setExplicitPlaygroundSlug] = useState<string | null>(null)
   const registerExplicitPlayground = useCallback(() => {
     setExplicitPlaygroundSlug(slug)
@@ -491,12 +551,12 @@ export function ComponentDocPage({
 
   useEffect(() => {
     let active = true
-    if (!docLoader || docModuleCache.has(component.storyFile)) {
+    if (!effectiveDocLoader || docModuleCache.has(component.storyFile)) {
       return () => {
         active = false
       }
     }
-    docLoader()
+    effectiveDocLoader()
       .then((mod) => {
         docModuleCache.set(component.storyFile, mod.default)
         if (active) {
@@ -514,7 +574,7 @@ export function ComponentDocPage({
     return () => {
       active = false
     }
-  }, [component.storyFile, docLoader])
+  }, [component.storyFile, effectiveDocLoader])
 
   const cachedDoc = docModuleCache.get(component.storyFile)
   const docError = docState?.file === component.storyFile && "error" in docState ? docState.error : undefined
@@ -622,7 +682,7 @@ export function ComponentDocPage({
     registerExplicitPlayground
   ])
 
-  if (activePage.kind === "loading" || (docLoader && !DocContent && !docError)) {
+  if (activePage.kind === "loading" || (effectiveDocLoader && !DocContent && !docError)) {
     return (
       <div data-bench-loading="true" data-bench-chrome="" className="bench-doc bench-status">
         <span className="bench-muted">Loading…</span>
@@ -638,6 +698,10 @@ export function ComponentDocPage({
         </pre>
       </div>
     )
+  }
+
+  if (isExample) {
+    return <ExampleStandalonePage slug={slug} states={activePage.states} />
   }
 
   if (docError) {

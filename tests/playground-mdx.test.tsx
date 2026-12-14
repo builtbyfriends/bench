@@ -125,4 +125,53 @@ describe("MDX <Playground /> component", () => {
     expect(notice.getAttribute("data-bench-empty-render")).toBe("true")
     expect(notice.textContent).toContain("Nothing rendered")
   })
+
+  it("renders Examples/* standalone on their own with no MDX, doc header, playground, or props table", async () => {
+    function SettingsExample() {
+      return createElement("main", { "data-testid": "standalone-example" }, "Full Settings Screen")
+    }
+    const exampleComponent: ComponentEntry = {
+      name: "ProjectSettings",
+      title: "Examples/Project Settings",
+      storyFile: "examples/ProjectSettings.stories.tsx",
+      props: [],
+      stories: [
+        {
+          id: "examples-project-settings--default",
+          exportName: "Default",
+          name: "Default",
+          title: "Examples/Project Settings",
+          filePath: "examples/ProjectSettings.stories.tsx",
+          line: 1,
+          tags: []
+        }
+      ]
+    }
+    let docLoaded = false
+    const MdxDoc = () => createElement("div", null, "SHOULD NOT RENDER MDX")
+    const storyModule: Record<string, StoryModuleValue> = {
+      default: { title: "Examples/Project Settings", component: SettingsExample },
+      Default: { args: {} } as StoryModuleValue
+    }
+
+    const { container } = render(
+      <ComponentDocPage
+        component={exampleComponent}
+        storyLoader={async () => storyModule}
+        docLoader={async () => {
+          docLoaded = true
+          return { default: MdxDoc }
+        }}
+        theme="light"
+      />
+    )
+
+    const stage = await screen.findByTestId("standalone-example")
+    expect(stage.textContent).toBe("Full Settings Screen")
+    expect(docLoaded).toBe(false)
+    expect(screen.queryByText("SHOULD NOT RENDER MDX")).toBeNull()
+    expect(container.querySelector(".bench-doc")).toBeNull()
+    expect(container.querySelector(".bench-doc-header")).toBeNull()
+    expect(container.querySelector("[data-bench-example-page]")).not.toBeNull()
+  })
 })

@@ -324,6 +324,48 @@
     white-space: pre-wrap;
   }
 
+  /* Standalone example pages: render the example on its own with no MDX or doc chrome. */
+  .bench-example-standalone {
+    min-height: 100vh;
+    box-sizing: border-box;
+    padding-block-start: var(--bench-toolbar-height);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .bench-example-switcher {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--bench-space-1);
+    padding: var(--bench-space-2) var(--bench-space-4);
+    border-block-end: 1px solid var(--bench-border);
+    background: var(--bench-surface);
+  }
+
+  .bench-example-tab {
+    appearance: none;
+    border: 1px solid transparent;
+    border-radius: var(--bench-radius-sm);
+    background: transparent;
+    color: var(--bench-fg-muted);
+    font-family: var(--bench-font-sans);
+    font-size: var(--bench-text-xs);
+    padding: 4px 10px;
+    cursor: pointer;
+  }
+
+  .bench-example-tab[data-selected="true"] {
+    background: var(--bench-surface-sunken);
+    border-color: var(--bench-border);
+    color: var(--bench-fg);
+    font-weight: 500;
+  }
+
+  .bench-example-stage {
+    flex: 1;
+    min-height: 0;
+  }
+
   /* Doc pages, at /component/<slug> and /page/<slug>. They start below the translucent top bar. */
   .bench-doc {
     min-height: 100vh;

@@ -192,6 +192,7 @@ async function generateRegistryCode(
 
   const docLoaderEntries = await Promise.all(
     manifest.components.map(async (component) => {
+      if (component.title.startsWith("Examples/")) return null
       const docFile = resolveDocForComponent(manifest.rootDir, component)
       if (!docFile) return null
       const compiledPath = docFile.endsWith(".mdx")

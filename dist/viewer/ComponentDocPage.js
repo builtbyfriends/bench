@@ -165,8 +165,22 @@ const MDX_COMPONENTS = {
     h1: MdxH1,
     h2: MdxH2
 };
+function isExampleCategory(title) {
+    const { category } = splitComponentTitle(title);
+    return category === "Examples" || category.startsWith("Examples / ");
+}
+function ExampleStandalonePage({ slug, states }) {
+    const [selectedId, setSelectedId] = useState(null);
+    const active = states.find((item) => item.entry.id === selectedId) ?? states[0] ?? null;
+    return (_jsxs("div", { "data-bench-example-page": slug, className: "bench-example-standalone", children: [states.length > 1 ? (_jsx("div", { "data-bench-chrome": "", role: "tablist", "aria-label": "Example views", className: "bench-example-switcher", children: states.map((item) => {
+                    const isSelected = active?.entry.id === item.entry.id;
+                    return (_jsx("button", { type: "button", role: "tab", "aria-selected": isSelected, "data-selected": isSelected ? "true" : undefined, className: "bench-example-tab", onClick: () => setSelectedId(item.entry.id), children: item.entry.name }, item.entry.id));
+                }) })) : null, _jsx("div", { "data-bench-stage": "true", className: "bench-example-stage", children: active?.resolved ? (_jsx(StateErrorBoundary, { storyId: active.entry.id, children: createElement(active.resolved.Component) }, active.entry.id)) : (_jsx("div", { className: "bench-status", children: _jsx("span", { className: "bench-muted", children: "No story exported for this example." }) })) })] }));
+}
 export function ComponentDocPage({ component, components = EMPTY_COMPONENTS, storyLoader, decorators, theme, packageName, docLoader }) {
     const slug = componentRouteSlug(component);
+    const isExample = isExampleCategory(component.title);
+    const effectiveDocLoader = isExample ? undefined : docLoader;
     const [explicitPlaygroundSlug, setExplicitPlaygroundSlug] = useState(null);
     const registerExplicitPlayground = useCallback(() => {
         setExplicitPlaygroundSlug(slug);
@@ -174,12 +188,12 @@ export function ComponentDocPage({ component, components = EMPTY_COMPONENTS, sto
     const [docState, setDocState] = useState(null);
     useEffect(() => {
         let active = true;
-        if (!docLoader || docModuleCache.has(component.storyFile)) {
+        if (!effectiveDocLoader || docModuleCache.has(component.storyFile)) {
             return () => {
                 active = false;
             };
         }
-        docLoader()
+        effectiveDocLoader()
             .then((mod) => {
             docModuleCache.set(component.storyFile, mod.default);
             if (active) {
@@ -197,7 +211,7 @@ export function ComponentDocPage({ component, components = EMPTY_COMPONENTS, sto
         return () => {
             active = false;
         };
-    }, [component.storyFile, docLoader]);
+    }, [component.storyFile, effectiveDocLoader]);
     const cachedDoc = docModuleCache.get(component.storyFile);
     const docError = docState?.file === component.storyFile && "error" in docState ? docState.error : undefined;
     const DocContent = cachedDoc ??
@@ -292,11 +306,14 @@ export function ComponentDocPage({ component, components = EMPTY_COMPONENTS, sto
         explicitPlaygroundSlug,
         registerExplicitPlayground
     ]);
-    if (activePage.kind === "loading" || (docLoader && !DocContent && !docError)) {
+    if (activePage.kind === "loading" || (effectiveDocLoader && !DocContent && !docError)) {
         return (_jsx("div", { "data-bench-loading": "true", "data-bench-chrome": "", className: "bench-doc bench-status", children: _jsx("span", { className: "bench-muted", children: "Loading\u2026" }) }));
     }
     if (activePage.kind === "error") {
         return (_jsx("div", { "data-bench-chrome": "", className: "bench-doc bench-status", children: _jsx("pre", { role: "alert", className: "bench-error", children: activePage.message }) }));
+    }
+    if (isExample) {
+        return _jsx(ExampleStandalonePage, { slug: slug, states: activePage.states });
     }
     if (docError) {
         return (_jsx("div", { "data-bench-chrome": "", className: "bench-doc bench-status", children: _jsx("pre", { role: "alert", className: "bench-error", children: docError }) }));
