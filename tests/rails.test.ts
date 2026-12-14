@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "bun:test"
@@ -167,4 +167,71 @@ describe("Bench Rails (bench init + bench check)", () => {
     expect(out).toContain("blocks-table--wide (RENDERED, CHECKS FAILED)")
     expect(out).toContain("overflow: mobile (390px): horizontal overflow (scrollWidth 620px)")
   })
+
+  it("end-to-end: passes on healthy stories and rejects crashing + empty stories with exact story IDs and reasons", async () => {
+    // 1. Passing E2E against examples/design-system
+    const exampleRoot = join(import.meta.dirname, "../examples/design-system")
+    const passRes = await runCli(["verify", "--all", "--plain", "--root", exampleRoot])
+    expect(passRes.exitCode).toBe(0)
+    expect(passRes.stdout).toContain("Verify (all): PASSED (10/10 passed, 0 failed)")
+
+    // 2. Inverted (failing) E2E with 1 healthy, 1 crashing, and 1 null-rendering story
+    const dir = mkdtempSync(join(tmpdir(), "bench-verify-fail-"))
+    tempDirs.push(dir)
+    symlinkSync(join(import.meta.dirname, "../node_modules"), join(dir, "node_modules"))
+    const benchPkg = join(import.meta.dirname, "../dist/index.js").replaceAll("\\", "/")
+
+    writeFileSync(
+      join(dir, "bench.config.json"),
+      JSON.stringify({ title: "Fail Test", stories: ["src/**/*.stories.tsx"] }, null, 2),
+      "utf8"
+    )
+    mkdirSync(join(dir, "src"), { recursive: true })
+    writeFileSync(
+      join(dir, "src/Healthy.stories.tsx"),
+      [
+        `import { definePreview } from ${JSON.stringify(benchPkg)}`,
+        "const preview = definePreview({})",
+        "function Healthy() { return <button type='button'>Healthy</button> }",
+        "const meta = preview.meta({ title: 'Primitives/Healthy', component: Healthy })",
+        "export default meta",
+        "export const Default = meta.story({})"
+      ].join("\n"),
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/Crashing.stories.tsx"),
+      [
+        `import { definePreview } from ${JSON.stringify(benchPkg)}`,
+        "const preview = definePreview({})",
+        "function Crashing(): never { throw new Error('Boom in Crashing') }",
+        "const meta = preview.meta({ title: 'Primitives/Crashing', component: Crashing })",
+        "export default meta",
+        "export const Default = meta.story({})"
+      ].join("\n"),
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/Blank.stories.tsx"),
+      [
+        `import { definePreview } from ${JSON.stringify(benchPkg)}`,
+        "const preview = definePreview({})",
+        "function Blank() { return null }",
+        "const meta = preview.meta({ title: 'Primitives/Blank', component: Blank })",
+        "export default meta",
+        "export const Default = meta.story({})"
+      ].join("\n"),
+      "utf8"
+    )
+
+    const failRes = await runCli(["verify", "--all", "--plain", "--root", dir])
+    expect(failRes.exitCode).toBe(1)
+    expect(failRes.stdout).toContain("Verify (all): FAILED (1/3 passed, 2 failed, 2 not rendering)")
+    expect(failRes.stdout).toContain("Stories not rendering:")
+    expect(failRes.stdout).toContain("primitives-crashing--default (NOT RENDERING)")
+    expect(failRes.stdout).toContain("Boom in Crashing")
+    expect(failRes.stdout).toContain("primitives-blank--default (NOT RENDERING)")
+    expect(failRes.stdout).toContain("empty render")
+    expect(failRes.stdout).not.toContain("primitives-healthy--default")
+  }, 30_000)
 })
