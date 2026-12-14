@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "bun:test"
-import { runCli } from "../src/cli-commands.ts"
+import { formatVerifyBatchPlain, runCli } from "../src/cli-commands.ts"
 
 const tempDirs: Array<string> = []
 
@@ -115,5 +115,56 @@ describe("Bench Rails (bench init + bench check)", () => {
     const checkRes = await runCli(["check", "--plain", "--root", dir])
     expect(checkRes.exitCode).toBe(0)
     expect(checkRes.stdout).toContain("Bench Rails Check: PASSED")
+  })
+
+  it("formats verify failures clearly distinguishing stories not rendering and why", () => {
+    const out = formatVerifyBatchPlain(
+      {
+        all: true,
+        changed: false,
+        verified: 3,
+        passed: 1,
+        failed: 2,
+        notRendering: 1,
+        results: [
+          { storyId: "components-button--default", passed: true, rendered: true },
+          {
+            storyId: "components-avatar--broken",
+            passed: false,
+            rendered: false,
+            reasons: ["light: runtime error: ReferenceError: initials is not defined"]
+          },
+          {
+            storyId: "blocks-table--wide",
+            passed: false,
+            rendered: true,
+            reasons: ["overflow: mobile (390px): horizontal overflow (scrollWidth 620px)"]
+          }
+        ],
+        failures: [
+          {
+            storyId: "components-avatar--broken",
+            passed: false,
+            rendered: false,
+            reasons: ["light: runtime error: ReferenceError: initials is not defined"]
+          },
+          {
+            storyId: "blocks-table--wide",
+            passed: false,
+            rendered: true,
+            reasons: ["overflow: mobile (390px): horizontal overflow (scrollWidth 620px)"]
+          }
+        ]
+      },
+      true
+    )
+
+    expect(out).toContain("Verify (all --responsive): FAILED (1/3 passed, 2 failed, 1 not rendering)")
+    expect(out).toContain("Stories not rendering:")
+    expect(out).toContain("components-avatar--broken (NOT RENDERING)")
+    expect(out).toContain("light: runtime error: ReferenceError: initials is not defined")
+    expect(out).toContain("Stories rendered with check failures:")
+    expect(out).toContain("blocks-table--wide (RENDERED, CHECKS FAILED)")
+    expect(out).toContain("overflow: mobile (390px): horizontal overflow (scrollWidth 620px)")
   })
 })

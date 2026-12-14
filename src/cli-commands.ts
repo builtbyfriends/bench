@@ -740,13 +740,105 @@ async function runRender(
   })
 }
 
-async function runVerify(
+type VerifyBatchItem = {
+  storyId: string
+  passed: boolean
+  rendered: boolean
+  reasons?: ReadonlyArray<string>
+}
+
+type VerifyBatchSummary = {
+  all: boolean
+  changed: boolean
+  base?: string | undefined
+  verified: number
+  passed: number
+  failed: number
+  notRendering: number
+  results: ReadonlyArray<VerifyBatchItem>
+  failures: ReadonlyArray<VerifyBatchItem>
+}
+
+function collectRenderReasons(
+  label: string,
+  item: RenderStoryResult,
+  blockingA11y: typeof import("./mcp/browser.ts").blockingA11yViolations
+): { rendered: boolean; reasons: Array<string> } {
+  const reasons: Array<string> = []
+  let rendered = true
+  if (item.runtimeError) {
+    rendered = false
+    reasons.push(`${label}: runtime error: ${item.runtimeError}`)
+  }
+  if (item.emptyRender) {
+    rendered = false
+    reasons.push(`${label}: empty render: ${item.emptyRender}`)
+  }
+  for (const error of item.pageErrors) {
+    rendered = false
+    reasons.push(`${label}: page error: ${error}`)
+  }
+  for (const error of item.consoleErrors) {
+    reasons.push(`${label}: console error: ${error}`)
+  }
+  for (const issue of item.pinIssues) {
+    reasons.push(`${label}: anatomy pin: ${issue}`)
+  }
+  for (const issue of item.clippedContent) {
+    reasons.push(`${label}: content cut off: ${issue}`)
+  }
+  for (const violation of blockingA11y(item)) {
+    reasons.push(`${label}: ${violation.id} (${violation.impact}, ${violation.nodes} nodes): ${violation.help}`)
+    for (const example of violation.examples) {
+      reasons.push(`  ${example.target} :: ${example.html}`)
+    }
+  }
+  if (!item.ok && reasons.length === 0) {
+    rendered = false
+    reasons.push(`${label}: story did not finish mounting`)
+  }
+  return { rendered, reasons }
+}
+
+export function formatVerifyBatchPlain(summary: VerifyBatchSummary, responsive: boolean): string {
+  const scope = summary.all ? "all" : "changed"
+  const suffix = responsive ? " --responsive" : ""
+  const status = summary.failed === 0 ? "PASSED" : "FAILED"
+  const lines: Array<string> = [
+    `Verify (${scope}${suffix}): ${status} (${summary.passed}/${summary.verified} passed, ${summary.failed} failed${summary.notRendering > 0 ? `, ${summary.notRendering} not rendering` : ""})`
+  ]
+  if (summary.failures.length > 0) {
+    const notRenderingItems = summary.failures.filter((item) => !item.rendered)
+    const renderedFailItems = summary.failures.filter((item) => item.rendered)
+    if (notRenderingItems.length > 0) {
+      lines.push("", "Stories not rendering:")
+      for (const item of notRenderingItems) {
+        lines.push(`  ✗ ${item.storyId} (NOT RENDERING)`)
+        for (const reason of item.reasons ?? []) {
+          lines.push(`      - ${reason}`)
+        }
+      }
+    }
+    if (renderedFailItems.length > 0) {
+      lines.push("", "Stories rendered with check failures:")
+      for (const item of renderedFailItems) {
+        lines.push(`  ✗ ${item.storyId} (RENDERED, CHECKS FAILED)`)
+        for (const reason of item.reasons ?? []) {
+          lines.push(`      - ${reason}`)
+        }
+      }
+    }
+  }
+  return `${lines.join("\n")}\n`
+}
+
+async function runVerifyDetail(
   pool: ViewerBrowserPool,
   viewerUrl: string,
   storyId: string,
   outDir: string,
   responsive = false
-): Promise<CliResult> {
+): Promise<{ cli: CliResult; item: VerifyBatchItem }> {
   const { blockingA11yViolations } = await import("./mcp/browser.ts")
   const [light, dark, mobile] = await Promise.all([
     pool.renderStory({
@@ -783,6 +875,13 @@ async function runVerify(
       savedFiles.push(file)
     }
   }
+
+  const lightCheck = collectRenderReasons("light", light, blockingA11yViolations)
+  const darkCheck = collectRenderReasons("dark", dark, blockingA11yViolations)
+  const mobileCheck = mobile
+    ? collectRenderReasons(`mobile (${mobile.metrics.viewportWidth}px)`, mobile, blockingA11yViolations)
+    : { rendered: true, reasons: [] as Array<string> }
+
   const overflowFailures: Array<string> = []
   if (responsive) {
     if (light.metrics.overflowX) {
@@ -790,55 +889,71 @@ async function runVerify(
         `desktop (${light.metrics.viewportWidth}px): horizontal overflow (scrollWidth ${light.metrics.scrollWidth}px)`
       )
     }
-    if (mobile && (!mobile.ok || mobile.metrics.overflowX)) {
+    if (mobile && mobile.metrics.overflowX) {
       overflowFailures.push(
         `mobile (${mobile.metrics.viewportWidth}px): horizontal overflow (scrollWidth ${mobile.metrics.scrollWidth}px)`
       )
     }
   }
+
+  const reasons: Array<string> = [
+    ...lightCheck.reasons,
+    ...darkCheck.reasons,
+    ...mobileCheck.reasons,
+    ...overflowFailures.map((issue) => `overflow: ${issue}`)
+  ]
+  const rendered = lightCheck.rendered && darkCheck.rendered && mobileCheck.rendered
   const passed =
     light.ok &&
     dark.ok &&
+    (!mobile || mobile.ok) &&
     blockingA11yViolations(light).length === 0 &&
     blockingA11yViolations(dark).length === 0 &&
-    overflowFailures.length === 0
+    overflowFailures.length === 0 &&
+    reasons.length === 0
+
   const { screenshotBase64: _lightPng, ...lightSummary } = light
   const { screenshotBase64: _darkPng, ...darkSummary } = dark
   if (passed) {
-    return okJson({
-      storyId,
-      passed,
-      savedFiles,
-      light: lightSummary,
-      dark: darkSummary,
-      ...(mobile ? { mobile: mobile.metrics } : {})
-    })
-  }
-  const suggestions: Array<string> = []
-  for (const issue of overflowFailures) {
-    suggestions.push(`overflow: ${issue}`)
-  }
-  for (const item of [light, dark]) {
-    for (const error of item.pageErrors) suggestions.push(`${item.theme}: page error: ${error}`)
-    for (const error of item.consoleErrors) suggestions.push(`${item.theme}: console error: ${error}`)
-    for (const issue of item.pinIssues) suggestions.push(`${item.theme}: anatomy pin: ${issue}`)
-    for (const issue of item.clippedContent) suggestions.push(`${item.theme}: content cut off: ${issue}`)
-    if (item.emptyRender) suggestions.push(`${item.theme}: empty render: ${item.emptyRender}`)
-    for (const violation of blockingA11yViolations(item)) {
-      suggestions.push(
-        `${item.theme}: ${violation.id} (${violation.impact}, ${violation.nodes} nodes): ${violation.help}`
-      )
-      for (const example of violation.examples) {
-        suggestions.push(`  ${example.target} :: ${example.html}`)
-      }
+    return {
+      cli: okJson({
+        storyId,
+        passed,
+        rendered: true,
+        savedFiles,
+        light: lightSummary,
+        dark: darkSummary,
+        ...(mobile ? { mobile: mobile.metrics } : {})
+      }),
+      item: { storyId, passed: true, rendered: true }
     }
   }
-  suggestions.push(`Inspect saved screenshots: ${savedFiles.join(", ")}`)
-  return failJson({
-    code: "STORY_VERIFY_FAILED",
-    message: `Story ${storyId} failed light/dark verification.`,
-    suggestions
-  })
+
+  const suggestions = [...reasons]
+  if (savedFiles.length > 0) {
+    suggestions.push(`Inspect saved screenshots: ${savedFiles.join(", ")}`)
+  }
+  return {
+    cli: failJson({
+      code: rendered ? "STORY_VERIFY_FAILED" : "STORY_NOT_RENDERING",
+      message: rendered
+        ? `Story ${storyId} rendered but failed light/dark verification.`
+        : `Story ${storyId} is not rendering.`,
+      suggestions
+    }),
+    item: { storyId, passed: false, rendered, reasons }
+  }
+}
+
+async function runVerify(
+  pool: ViewerBrowserPool,
+  viewerUrl: string,
+  storyId: string,
+  outDir: string,
+  responsive = false
+): Promise<CliResult> {
+  const { cli } = await runVerifyDetail(pool, viewerUrl, storyId, outDir, responsive)
+  return cli
 }
 
 async function handleBrowserCommand(
@@ -904,37 +1019,49 @@ async function handleBrowserCommand(
         stories = findChangedStoriesAgainstGit(rootDir, base).affectedStories
       }
       if (stories.length === 0) {
-        return okJson({
+        const emptySummary: VerifyBatchSummary = {
           all: verifyAll,
           changed: verifyChanged,
           ...(verifyChanged ? { base } : {}),
           verified: 0,
           passed: 0,
           failed: 0,
-          results: []
-        })
+          notRendering: 0,
+          results: [],
+          failures: []
+        }
+        if (hasFlag(args, "--plain")) {
+          return { exitCode: 0, stdout: formatVerifyBatchPlain(emptySummary, responsive), stderr: "" }
+        }
+        return okJson(emptySummary)
       }
       const results = await mapConcurrent(stories, 2, async (story) => {
-        const res = await runVerify(pool, viewerUrl, story.id, outDir, responsive)
-        return {
-          storyId: story.id,
-          passed: res.exitCode === 0,
-          ...(res.exitCode === 0 ? {} : { error: res.stdout.trim() })
-        }
+        const { item } = await runVerifyDetail(pool, viewerUrl, story.id, outDir, responsive)
+        return item
       })
-      const failed = results.filter((item) => !item.passed).length
-      const summary = {
+      const failures = results.filter((item) => !item.passed)
+      const notRendering = failures.filter((item) => !item.rendered).length
+      const summary: VerifyBatchSummary = {
         all: verifyAll,
         changed: verifyChanged,
         ...(verifyChanged ? { base } : {}),
         verified: results.length,
-        passed: results.length - failed,
-        failed,
-        results
+        passed: results.length - failures.length,
+        failed: failures.length,
+        notRendering,
+        results,
+        failures
+      }
+      if (hasFlag(args, "--plain")) {
+        return {
+          exitCode: failures.length === 0 ? 0 : 1,
+          stdout: formatVerifyBatchPlain(summary, responsive),
+          stderr: ""
+        }
       }
       return {
-        exitCode: failed === 0 ? 0 : 1,
-        stdout: `${JSON.stringify({ ok: failed === 0, data: summary }, null, 2)}\n`,
+        exitCode: failures.length === 0 ? 0 : 1,
+        stdout: `${JSON.stringify({ ok: failures.length === 0, data: summary }, null, 2)}\n`,
         stderr: ""
       }
     }
@@ -1604,21 +1731,34 @@ async function handleCheck(ctx: CommandContext): Promise<CliResult> {
   })
 
   let verifyResult: CliResult | undefined
+  let verifySummary: VerifyBatchSummary | undefined
+  const plain = hasFlag(ctx.argv, "--plain")
   if (hasFlag(ctx.argv, "--verify", "--verify-all")) {
     const verifyFlag = hasFlag(ctx.argv, "--verify-all") ? "--all" : "--changed"
+    const verifyArgs = ctx.argv.slice(1).filter((arg) => arg !== "--plain")
     verifyResult = await handleBrowserCommand("verify", ctx.rootDir, [
       "verify",
       verifyFlag,
       "--responsive",
-      ...ctx.argv.slice(1)
+      ...verifyArgs
     ])
+    try {
+      const parsed = JSON.parse(verifyResult.stdout) as { data?: VerifyBatchSummary }
+      if (parsed.data) {
+        verifySummary = parsed.data
+      }
+    } catch {
+      // Leave verifySummary undefined if output was non-JSON
+    }
   }
 
   const ok = report.ok && (verifyResult ? verifyResult.exitCode === 0 : true)
-  if (hasFlag(ctx.argv, "--plain")) {
-    const verifyNote = verifyResult
-      ? `\nVerify (${hasFlag(ctx.argv, "--verify-all") ? "all" : "changed"} --responsive): ${verifyResult.exitCode === 0 ? "PASSED" : "FAILED"}\n`
-      : ""
+  if (plain) {
+    const verifyNote = verifySummary
+      ? `\n${formatVerifyBatchPlain(verifySummary, true)}`
+      : verifyResult
+        ? `\nVerify (${hasFlag(ctx.argv, "--verify-all") ? "all" : "changed"} --responsive): ${verifyResult.exitCode === 0 ? "PASSED" : "FAILED"}\n`
+        : ""
     return {
       exitCode: ok ? 0 : 1,
       stdout: `${formatBenchCheckPlain(report)}${verifyNote}`,
@@ -1627,7 +1767,22 @@ async function handleCheck(ctx: CommandContext): Promise<CliResult> {
   }
   return {
     exitCode: ok ? 0 : 1,
-    stdout: `${JSON.stringify({ ok, data: { ...report, ...(verifyResult ? { verifyPassed: verifyResult.exitCode === 0 } : {}) } }, null, 2)}\n`,
+    stdout: `${JSON.stringify(
+      {
+        ok,
+        data: {
+          ...report,
+          ...(verifyResult
+            ? {
+                verifyPassed: verifyResult.exitCode === 0,
+                ...(verifySummary ? { verify: verifySummary } : {})
+              }
+            : {})
+        }
+      },
+      null,
+      2
+    )}\n`,
     stderr: ""
   }
 }
