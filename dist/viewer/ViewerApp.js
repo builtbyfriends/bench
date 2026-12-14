@@ -244,7 +244,13 @@ function groupNavItems(pages, components) {
     for (const component of components) {
         const { category, label } = splitComponentTitle(component.title);
         const slug = componentRouteSlug(component);
-        add(category, { kind: "component", slug, key: targetKey({ kind: "component", slug }), label });
+        add(category, {
+            kind: "component",
+            slug,
+            key: targetKey({ kind: "component", slug }),
+            label,
+            sourceLabel: component.source?.label
+        });
     }
     return [...groups.entries()]
         .sort(([a], [b]) => layerRank(a) - layerRank(b))
@@ -281,7 +287,7 @@ function ViewerSidebar({ title, query, onQueryChange, groups, selectedKey, onSel
                                             if (next) {
                                                 onSelect(next);
                                             }
-                                        }, children: group.items.map((item) => (_jsxs(ListboxItem, { value: item.key, "aria-current": item.key === selectedKey ? "page" : undefined, children: [item.icon ? _jsx(Icon, { name: item.icon }) : null, item.label] }, item.key))) })] }, group.category));
+                                        }, children: group.items.map((item) => (_jsxs(ListboxItem, { value: item.key, "aria-current": item.key === selectedKey ? "page" : undefined, "data-composed": item.sourceLabel ? "true" : undefined, children: [item.icon ? _jsx(Icon, { name: item.icon }) : null, _jsx("span", { className: "bench-nav-label", children: item.label }), item.sourceLabel ? (_jsx("span", { className: "bench-nav-source", title: `Composed from ${item.sourceLabel}`, children: item.sourceLabel })) : null] }, item.key))) })] }, group.category));
                         }) }), _jsxs("p", { className: "bench-hint", children: [_jsx("kbd", { className: "bench-kbd", children: "\u2191" }), _jsx("kbd", { className: "bench-kbd", children: "\u2193" }), _jsx("span", { children: "page" }), _jsx("kbd", { className: "bench-kbd", children: "/" }), _jsx("span", { children: "search" })] })] })] }));
 }
 function ViewerToolbar({ title, theme, onThemeChange, viewport, onViewportChange, openHref, sidebarVisible, onToggleSidebar }) {
@@ -426,6 +432,8 @@ function filterNavGroups(pages, components, query) {
     }
     return groupNavItems(pages.filter((page) => page.title.toLowerCase().includes(lowered) || page.group.toLowerCase().includes(lowered)), components.filter((component) => component.name.toLowerCase().includes(lowered) ||
         component.title.toLowerCase().includes(lowered) ||
+        (component.source?.label.toLowerCase().includes(lowered) ?? false) ||
+        (component.source?.package.toLowerCase().includes(lowered) ?? false) ||
         component.stories.some((story) => story.name.toLowerCase().includes(lowered))));
 }
 function buildDocHref(target, theme) {

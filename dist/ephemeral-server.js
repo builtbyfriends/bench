@@ -43,6 +43,7 @@ async function buildInlineViteConfig(rootDir, options = {}) {
                 defaultLayout: benchConfig.defaultLayout,
                 tokensManifest: benchConfig.tokensManifest,
                 setupFile: benchConfig.setupFile,
+                compose: benchConfig.composed,
                 virtualEntry: true
             })
         ],
@@ -51,7 +52,7 @@ async function buildInlineViteConfig(rootDir, options = {}) {
             port: options.port ?? benchConfig.port,
             strictPort: false,
             fs: {
-                allow: [benchConfig.rootDir, BENCH_PKG_ROOT]
+                allow: [benchConfig.rootDir, BENCH_PKG_ROOT, ...benchConfig.composed.map((item) => item.rootDir)]
             }
         }
     };
@@ -133,6 +134,7 @@ export async function buildStaticBench(rootDir, outDir) {
                     defaultLayout: benchConfig.defaultLayout,
                     tokensManifest: benchConfig.tokensManifest,
                     setupFile: benchConfig.setupFile,
+                    compose: benchConfig.composed,
                     virtualEntry: true
                 })
             ],

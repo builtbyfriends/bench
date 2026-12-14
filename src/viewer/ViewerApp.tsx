@@ -352,7 +352,12 @@ function resolveNavAction(event: KeyboardEvent, inEditable: boolean): NavAction 
   return (inEditable ? EDITABLE_NAV_KEYS : NAV_KEYS).get(event.key) ?? null
 }
 
-type NavItem = DocTarget & { key: string; label: string; icon?: ViewerPage["icon"] }
+type NavItem = DocTarget & {
+  key: string
+  label: string
+  icon?: ViewerPage["icon"]
+  sourceLabel?: string | undefined
+}
 
 type SidebarGroupEntry = {
   category: string
@@ -398,7 +403,13 @@ function groupNavItems(
   for (const component of components) {
     const { category, label } = splitComponentTitle(component.title)
     const slug = componentRouteSlug(component)
-    add(category, { kind: "component", slug, key: targetKey({ kind: "component", slug }), label })
+    add(category, {
+      kind: "component",
+      slug,
+      key: targetKey({ kind: "component", slug }),
+      label,
+      sourceLabel: component.source?.label
+    })
   }
   return [...groups.entries()]
     .sort(([a], [b]) => layerRank(a) - layerRank(b))
@@ -491,9 +502,15 @@ function ViewerSidebar({
                       key={item.key}
                       value={item.key}
                       aria-current={item.key === selectedKey ? "page" : undefined}
+                      data-composed={item.sourceLabel ? "true" : undefined}
                     >
                       {item.icon ? <Icon name={item.icon} /> : null}
-                      {item.label}
+                      <span className="bench-nav-label">{item.label}</span>
+                      {item.sourceLabel ? (
+                        <span className="bench-nav-source" title={`Composed from ${item.sourceLabel}`}>
+                          {item.sourceLabel}
+                        </span>
+                      ) : null}
                     </ListboxItem>
                   ))}
                 </Listbox>
@@ -783,6 +800,8 @@ function filterNavGroups(
       (component) =>
         component.name.toLowerCase().includes(lowered) ||
         component.title.toLowerCase().includes(lowered) ||
+        (component.source?.label.toLowerCase().includes(lowered) ?? false) ||
+        (component.source?.package.toLowerCase().includes(lowered) ?? false) ||
         component.stories.some((story) => story.name.toLowerCase().includes(lowered))
     )
   )

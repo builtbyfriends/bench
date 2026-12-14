@@ -1,6 +1,20 @@
-import type { BenchApiRules, BenchConfig, ResolvedBenchConfig } from "./config.ts"
+import type {
+  BenchApiRules,
+  BenchComposeEntry,
+  BenchConfig,
+  ResolvedBenchConfig,
+  ResolvedComposeSource
+} from "./config.ts"
+import type { ComponentSource } from "./manifest.ts"
 
-export type { BenchApiRules, BenchConfig, ResolvedBenchConfig }
+export type {
+  BenchApiRules,
+  BenchComposeEntry,
+  BenchConfig,
+  ComponentSource,
+  ResolvedBenchConfig,
+  ResolvedComposeSource
+}
 
 export function defineConfig(config: BenchConfig): BenchConfig {
   return config

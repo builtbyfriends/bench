@@ -21,7 +21,12 @@ function buildComponentLookup(components) {
     for (const entry of components) {
         const slug = slugify(entry.title);
         const { category, label } = splitTitle(entry.title);
-        const target = { slug, label, category };
+        const target = {
+            slug,
+            label,
+            category,
+            sourceLabel: entry.source?.label
+        };
         const byName = slugify(entry.name);
         if (byName && !map.has(byName)) {
             map.set(byName, target);
@@ -91,7 +96,7 @@ function TreeBranch({ nodes, lookup, currentSlug }) {
                 }
             };
             const linkTarget = match ? buildComponentHref(match.slug) : null;
-            return (_jsxs("li", { className: "bench-tree-item", role: "treeitem", "aria-expanded": node.children.length > 0 ? true : undefined, children: [_jsx("div", { className: "bench-tree-row", children: match && linkTarget ? (_jsxs("a", { className: "bench-tree-link", href: linkTarget.href, target: linkTarget.inFrame ? "_top" : undefined, onClick: handleClick, children: [_jsx("span", { className: "bench-tree-name", children: node.name }), _jsx("span", { className: "bench-tree-meta", children: match.category })] })) : (_jsx("span", { className: node.kind === "slot" ? "bench-tree-slot" : "bench-tree-node", children: node.name })) }), _jsx(TreeBranch, { nodes: node.children, lookup: lookup, currentSlug: currentSlug })] }, key));
+            return (_jsxs("li", { className: "bench-tree-item", role: "treeitem", "aria-expanded": node.children.length > 0 ? true : undefined, children: [_jsx("div", { className: "bench-tree-row", children: match && linkTarget ? (_jsxs("a", { className: "bench-tree-link", href: linkTarget.href, target: linkTarget.inFrame ? "_top" : undefined, onClick: handleClick, children: [_jsx("span", { className: "bench-tree-name", children: node.name }), _jsx("span", { className: "bench-tree-meta", children: match.sourceLabel ? `${match.category} · ${match.sourceLabel}` : match.category })] })) : (_jsx("span", { className: node.kind === "slot" ? "bench-tree-slot" : "bench-tree-node", children: node.name })) }), _jsx(TreeBranch, { nodes: node.children, lookup: lookup, currentSlug: currentSlug })] }, key));
         }) }));
 }
 export function CompositionTree({ rootName, currentSlug, nodes, components }) {

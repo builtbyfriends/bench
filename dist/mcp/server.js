@@ -6,7 +6,7 @@ import { z } from "zod";
 import { renderComponentDoc, renderLlmsIndex, renderSearchMarkdown, searchComponents } from "../agent-docs.js";
 import { checkProjectDocs } from "../doc-templates.js";
 import { startEphemeralViewerServer } from "../ephemeral-server.js";
-import { buildManifest } from "../manifest.js";
+import { buildManifest, resolveStoryDiskPath } from "../manifest.js";
 import { blockingA11yViolations, ViewerBrowserPool } from "./browser.js";
 function summarizeRender(result) {
     const summary = {
@@ -66,6 +66,7 @@ function registerCatalogTools(server, rootDir, scan) {
             title: component.title,
             storyFile: component.storyFile,
             componentFile: component.componentFile,
+            ...(component.source ? { source: component.source } : {}),
             propCount: component.props.length,
             stories: component.stories.map((story) => ({
                 id: story.id,
@@ -121,7 +122,7 @@ function registerCatalogTools(server, rootDir, scan) {
         }
         const payload = { ...match };
         if (includeSource !== false) {
-            const storyPath = resolve(rootDir, match.storyFile);
+            const storyPath = resolveStoryDiskPath(rootDir, match.storyFile, match.source);
             if (existsSync(storyPath)) {
                 payload.storySource = readFileSync(storyPath, "utf8");
             }
@@ -317,7 +318,8 @@ export function createComponentViewerMcpServer(options) {
     const scan = () => buildManifest({
         rootDir,
         storyGlobs: options.storyGlobs,
-        tokensManifest: options.tokensManifest
+        tokensManifest: options.tokensManifest,
+        compose: options.compose
     });
     const server = new McpServer({
         name: "bench",

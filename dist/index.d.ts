@@ -1,5 +1,6 @@
-import type { BenchApiRules, BenchConfig, ResolvedBenchConfig } from "./config.ts";
-export type { BenchApiRules, BenchConfig, ResolvedBenchConfig };
+import type { BenchApiRules, BenchComposeEntry, BenchConfig, ResolvedBenchConfig, ResolvedComposeSource } from "./config.ts";
+import type { ComponentSource } from "./manifest.ts";
+export type { BenchApiRules, BenchComposeEntry, BenchConfig, ComponentSource, ResolvedBenchConfig, ResolvedComposeSource };
 export declare function defineConfig(config: BenchConfig): BenchConfig;
 export { BENCH_LAYERS } from "./doc-sections.ts";
 export type { BenchLayer } from "./doc-sections.ts";

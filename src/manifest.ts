@@ -35,6 +35,12 @@ export type ComponentPropDoc = {
   required: boolean
 }
 
+export type ComponentSource = {
+  package: string
+  label: string
+  rootDir: string
+}
+
 export type StoryEntry = {
   id: string
   exportName: string
@@ -43,6 +49,7 @@ export type StoryEntry = {
   filePath: string
   line: number
   tags: ReadonlyArray<string>
+  source?: ComponentSource | undefined
 }
 
 export type CompositionNode = {
@@ -59,6 +66,7 @@ export type ComponentEntry = {
   props: ReadonlyArray<ComponentPropDoc>
   composition?: ReadonlyArray<CompositionNode> | undefined
   stories: ReadonlyArray<StoryEntry>
+  source?: ComponentSource | undefined
 }
 
 export type TokenSummary = {
@@ -75,10 +83,18 @@ export type ComponentManifest = {
   tokens?: TokenSummary | undefined
 }
 
+export type ComposeScanSource = {
+  package: string
+  label: string
+  rootDir: string
+  storyGlobs?: ReadonlyArray<string> | undefined
+}
+
 export type ScanOptions = {
   rootDir: string
   storyGlobs?: ReadonlyArray<string> | undefined
   tokensManifest?: string | undefined
+  compose?: ReadonlyArray<ComposeScanSource> | undefined
 }
 
 export function slugify(input: string): string {
@@ -1140,7 +1156,8 @@ function collectWatchedComponentFiles(
     if (!component.componentFile) {
       continue
     }
-    const absPath = resolve(rootDir, component.componentFile)
+    const baseDir = component.source?.rootDir ?? rootDir
+    const absPath = resolve(baseDir, component.componentFile)
     if (seen.has(absPath) || !existsSync(absPath)) {
       continue
     }
@@ -1155,7 +1172,8 @@ function computeManifestFingerprint(
   rootDir: string,
   storyFiles: ReadonlyArray<string>,
   storyGlobs?: ReadonlyArray<string>,
-  tokensManifest?: string
+  tokensManifest?: string,
+  composedScans?: ReadonlyArray<{ source: ComposeScanSource; storyFiles: ReadonlyArray<string> }>
 ): string {
   const hash = createHash("sha1")
   hash.update(rootDir)
@@ -1171,6 +1189,15 @@ function computeManifestFingerprint(
     if (sibling !== filePath && existsSync(sibling)) {
       const siblingStat = statSync(sibling)
       hash.update(`${sibling}:${siblingStat.mtimeMs}:${siblingStat.size}\n`)
+    }
+  }
+  if (composedScans && composedScans.length > 0) {
+    for (const item of composedScans) {
+      hash.update(`\0compose:${item.source.package}:${item.source.label}:${item.source.rootDir}\0`)
+      for (const filePath of item.storyFiles) {
+        const stat = statSync(filePath)
+        hash.update(`${filePath}:${stat.mtimeMs}:${stat.size}\n`)
+      }
     }
   }
   if (tokensManifest) {
@@ -1203,14 +1230,42 @@ function readCachedManifest(cacheFile: string, fingerprint: string): ComponentMa
   return undefined
 }
 
+export function resolveStoryDiskPath(
+  rootDir: string,
+  storyFile: string,
+  source?: ComponentSource | undefined
+): string {
+  if (source) {
+    const prefix = `${source.package}::`
+    const rel = storyFile.startsWith(prefix) ? storyFile.slice(prefix.length) : storyFile
+    return resolve(source.rootDir, rel)
+  }
+  return resolve(rootDir, storyFile)
+}
+
+export function resolveComponentDiskPath(
+  rootDir: string,
+  component: Pick<ComponentEntry, "componentFile" | "source">
+): string | undefined {
+  if (!component.componentFile) {
+    return undefined
+  }
+  return resolve(component.source?.rootDir ?? rootDir, component.componentFile)
+}
+
 export function buildManifest(options: ScanOptions): ComponentManifest {
   const rootDir = resolve(options.rootDir)
   const storyFiles = findStoryFiles(rootDir, options.storyGlobs)
+  const composedScans = (options.compose ?? []).map((source) => ({
+    source,
+    storyFiles: findStoryFiles(resolve(source.rootDir), source.storyGlobs)
+  }))
   const fingerprint = computeManifestFingerprint(
     rootDir,
     storyFiles,
     options.storyGlobs,
-    options.tokensManifest
+    options.tokensManifest,
+    composedScans
   )
   const cacheFile = cachePathFor(rootDir)
   const cached = readCachedManifest(cacheFile, fingerprint)
@@ -1228,6 +1283,34 @@ export function buildManifest(options: ScanOptions): ComponentManifest {
     }
     components.push(entry)
     stories.push(...entry.stories)
+  }
+
+  for (const { source, storyFiles: composedFiles } of composedScans) {
+    const composedRoot = resolve(source.rootDir)
+    const tag: ComponentSource = {
+      package: source.package,
+      label: source.label,
+      rootDir: composedRoot
+    }
+    for (const filePath of composedFiles) {
+      const entry = parseStoryFile(composedRoot, filePath)
+      if (!entry) {
+        continue
+      }
+      const keyPrefix = `${source.package}::`
+      const taggedStories: Array<StoryEntry> = entry.stories.map((story) => ({
+        ...story,
+        filePath: `${keyPrefix}${story.filePath}`,
+        source: tag
+      }))
+      components.push({
+        ...entry,
+        storyFile: `${keyPrefix}${entry.storyFile}`,
+        stories: taggedStories,
+        source: tag
+      })
+      stories.push(...taggedStories)
+    }
   }
 
   const manifest: ComponentManifest = {

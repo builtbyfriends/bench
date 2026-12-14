@@ -58,8 +58,8 @@ function resolveCachedPage(component, decorators) {
         states: resolveStatesFromModule(component, cached, decorators)
     };
 }
-function DocHeader({ eyebrow, title, lead, children }) {
-    return (_jsxs("header", { className: "bench-doc-header", children: [eyebrow ? _jsx("p", { className: "bench-eyebrow", children: eyebrow }) : null, _jsx("h1", { className: "bench-doc-title", children: title }), lead ? _jsx("p", { className: "bench-lead", children: lead }) : null, children] }));
+function DocHeader({ eyebrow, sourceLabel, title, lead, children }) {
+    return (_jsxs("header", { className: "bench-doc-header", children: [eyebrow || sourceLabel ? (_jsxs("div", { className: "bench-eyebrow-row", children: [eyebrow ? _jsx("p", { className: "bench-eyebrow", children: eyebrow }) : null, sourceLabel ? (_jsx("span", { className: "bench-source-badge", "data-composed": "true", children: sourceLabel })) : null] })) : null, _jsx("h1", { className: "bench-doc-title", children: title }), lead ? _jsx("p", { className: "bench-lead", children: lead }) : null, children] }));
 }
 function StateRow({ item, theme }) {
     const isolatedHref = `/story/${encodeURIComponent(item.entry.id)}${theme === "system" ? "" : `?theme=${theme}`}`;
@@ -253,7 +253,8 @@ export function ComponentDocPage({ component, components = EMPTY_COMPONENTS, sto
     const activePage = loaded.slug === slug ? loaded : (resolveCachedPage(component, decorators) ?? loaded);
     const { category, label } = splitComponentTitle(activePage.kind === "ready" ? activePage.component.title : component.title);
     const activeComponent = activePage.kind === "ready" ? activePage.component : component;
-    const specifier = packageName ??
+    const specifier = activeComponent.source?.package ??
+        packageName ??
         (activeComponent.componentFile
             ? `./${activeComponent.componentFile.replace(/\.[jt]sx?$/, "")}`
             : undefined);
@@ -301,8 +302,8 @@ export function ComponentDocPage({ component, components = EMPTY_COMPONENTS, sto
         return (_jsx("div", { "data-bench-chrome": "", className: "bench-doc bench-status", children: _jsx("pre", { role: "alert", className: "bench-error", children: docError }) }));
     }
     if (DocContent && docCtx) {
-        return (_jsxs("article", { "data-bench-component-page": slug, "data-bench-chrome": "", className: "bench-doc bench-mdx", children: [_jsx("p", { className: "bench-eyebrow", children: category }), _jsx(DocPageContext.Provider, { value: docCtx, children: createElement(DocContent, { components: MDX_COMPONENTS }) })] }));
+        return (_jsxs("article", { "data-bench-component-page": slug, "data-bench-chrome": "", className: "bench-doc bench-mdx", children: [_jsxs("div", { className: "bench-eyebrow-row", children: [_jsx("p", { className: "bench-eyebrow", children: category }), activeComponent.source ? (_jsx("span", { className: "bench-source-badge", "data-composed": "true", children: activeComponent.source.label })) : null] }), _jsx(DocPageContext.Provider, { value: docCtx, children: createElement(DocContent, { components: MDX_COMPONENTS }) })] }));
     }
-    return (_jsxs("article", { "data-bench-component-page": slug, "data-bench-chrome": "", className: "bench-doc", children: [_jsx(DocHeader, { eyebrow: category, title: label, children: importLine ? (_jsx("pre", { className: "bench-import", children: _jsx("code", { children: importLine }) })) : null }), _jsxs("div", { className: "bench-doc-body", children: [playgroundTarget && activeComponent.props.length > 0 ? (_jsx(Playground, { target: playgroundTarget, props: activeComponent.props, decorators: decorators ?? EMPTY_DECORATORS })) : null, _jsx(StateRows, { states: activePage.states, theme: theme }), activeComponent.composition && activeComponent.composition.length > 0 ? (_jsx(CompositionTree, { rootName: activeComponent.name, currentSlug: slug, nodes: activeComponent.composition, components: components })) : null, _jsx(ComponentPropsTable, { entries: activeComponent.props })] })] }));
+    return (_jsxs("article", { "data-bench-component-page": slug, "data-bench-chrome": "", className: "bench-doc", children: [_jsx(DocHeader, { eyebrow: category, sourceLabel: activeComponent.source?.label, title: label, children: importLine ? (_jsx("pre", { className: "bench-import", children: _jsx("code", { children: importLine }) })) : null }), _jsxs("div", { className: "bench-doc-body", children: [playgroundTarget && activeComponent.props.length > 0 ? (_jsx(Playground, { target: playgroundTarget, props: activeComponent.props, decorators: decorators ?? EMPTY_DECORATORS })) : null, _jsx(StateRows, { states: activePage.states, theme: theme }), activeComponent.composition && activeComponent.composition.length > 0 ? (_jsx(CompositionTree, { rootName: activeComponent.name, currentSlug: slug, nodes: activeComponent.composition, components: components })) : null, _jsx(ComponentPropsTable, { entries: activeComponent.props })] })] }));
 }
 //# sourceMappingURL=ComponentDocPage.js.map

@@ -14,6 +14,7 @@ type ComponentLinkTarget = {
   slug: string
   label: string
   category: string
+  sourceLabel?: string | undefined
 }
 
 function splitTitle(title: string): { category: string; label: string } {
@@ -31,7 +32,12 @@ function buildComponentLookup(components: ReadonlyArray<ComponentEntry>): Map<st
   for (const entry of components) {
     const slug = slugify(entry.title)
     const { category, label } = splitTitle(entry.title)
-    const target: ComponentLinkTarget = { slug, label, category }
+    const target: ComponentLinkTarget = {
+      slug,
+      label,
+      category,
+      sourceLabel: entry.source?.label
+    }
     const byName = slugify(entry.name)
     if (byName && !map.has(byName)) {
       map.set(byName, target)
@@ -134,7 +140,9 @@ function TreeBranch({
                   onClick={handleClick}
                 >
                   <span className="bench-tree-name">{node.name}</span>
-                  <span className="bench-tree-meta">{match.category}</span>
+                  <span className="bench-tree-meta">
+                    {match.sourceLabel ? `${match.category} · ${match.sourceLabel}` : match.category}
+                  </span>
                 </a>
               ) : (
                 <span className={node.kind === "slot" ? "bench-tree-slot" : "bench-tree-node"}>

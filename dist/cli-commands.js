@@ -289,7 +289,8 @@ function formatListPlain(components) {
     }
     const lines = [];
     for (const component of components) {
-        lines.push(`${component.title} (${component.props.length} props) — ${component.storyFile}`);
+        const sourceBadge = component.source ? ` [${component.source.label}]` : "";
+        lines.push(`${component.title}${sourceBadge} (${component.props.length} props) — ${component.storyFile}`);
         for (const story of component.stories) {
             lines.push(`  • ${story.id}  (${story.exportName}, line ${story.line})`);
         }
@@ -308,10 +309,14 @@ function formatCompositionLines(nodes, prefix = "  ") {
     return lines;
 }
 function formatShowPlain(component) {
+    const sourceBadge = component.source ? ` [${component.source.label}]` : "";
     const lines = [
-        `${component.name} — ${component.title}`,
+        `${component.name}${sourceBadge} — ${component.title}`,
         `Story file: ${component.storyFile}`
     ];
+    if (component.source) {
+        lines.push(`Source package: ${component.source.package}`);
+    }
     if (component.componentFile) {
         lines.push(`Component file: ${component.componentFile}`);
     }
@@ -360,6 +365,7 @@ async function handleList(rootDir, manifest, args) {
             title: component.title,
             storyFile: component.storyFile,
             componentFile: component.componentFile,
+            ...(component.source ? { source: component.source } : {}),
             propCount: component.props.length,
             stories: component.stories.map((story) => ({
                 id: story.id,
@@ -383,7 +389,10 @@ function findComponentByQuery(manifest, query) {
 function showSingleJson(rootDir, match, includeSource) {
     const data = { ...match };
     if (includeSource) {
-        const storyPath = resolve(rootDir, match.storyFile);
+        const storyRel = match.source && match.storyFile.startsWith(`${match.source.package}::`)
+            ? match.storyFile.slice(match.source.package.length + 2)
+            : match.storyFile;
+        const storyPath = resolve(match.source?.rootDir ?? rootDir, storyRel);
         if (existsSync(storyPath)) {
             data.storySource = readFileSync(storyPath, "utf8");
         }
@@ -690,7 +699,8 @@ async function handleBrowserCommand(command, rootDir, args) {
                 stories = buildManifest({
                     rootDir,
                     storyGlobs: config.stories,
-                    tokensManifest: config.tokensManifest
+                    tokensManifest: config.tokensManifest,
+                    compose: config.composed
                 }).stories;
             }
             else {
@@ -916,7 +926,8 @@ async function handleManifestCommand(rootDir, tokensManifest, command, argv) {
     const manifest = buildManifest({
         rootDir,
         storyGlobs: config.stories,
-        tokensManifest: tokensManifest ?? config.tokensManifest
+        tokensManifest: tokensManifest ?? config.tokensManifest,
+        compose: config.composed
     });
     if (command === "list") {
         return handleList(rootDir, manifest, argv);
@@ -1080,7 +1091,8 @@ async function handleAudit(ctx) {
     const manifest = buildManifest({
         rootDir: ctx.rootDir,
         storyGlobs: config.stories,
-        tokensManifest: ctx.tokensManifest ?? config.tokensManifest
+        tokensManifest: ctx.tokensManifest ?? config.tokensManifest,
+        compose: config.composed
     });
     const explicitPath = readFlag(ctx.argv, "path");
     const paths = explicitPath ? [explicitPath] : config.auditPaths;
@@ -1133,7 +1145,8 @@ const COMMAND_HANDLERS = new Map([
                 rootDir: ctx.rootDir,
                 viewerUrl: readFlag(ctx.argv, "url"),
                 storyGlobs: config.stories,
-                tokensManifest: ctx.tokensManifest ?? config.tokensManifest
+                tokensManifest: ctx.tokensManifest ?? config.tokensManifest,
+                compose: config.composed
             });
             return { exitCode: 0, stdout: "", stderr: "" };
         }

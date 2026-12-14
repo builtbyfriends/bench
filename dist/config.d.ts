@@ -3,6 +3,18 @@ export type BenchApiRules = {
     requireProps?: ReadonlyArray<string> | undefined;
     forbidProps?: ReadonlyArray<string> | undefined;
 };
+export type BenchComposeEntry = string | {
+    package: string;
+    label?: string | undefined;
+    stories?: ReadonlyArray<string> | undefined;
+};
+export type ResolvedComposeSource = {
+    package: string;
+    label: string;
+    rootDir: string;
+    stories?: ReadonlyArray<string> | undefined;
+    setupFile: string | null;
+};
 export type BenchConfig = {
     title?: string | undefined;
     packageName?: string | undefined;
@@ -13,6 +25,7 @@ export type BenchConfig = {
     port?: number | undefined;
     auditPaths?: ReadonlyArray<string> | undefined;
     api?: BenchApiRules | undefined;
+    compose?: ReadonlyArray<BenchComposeEntry> | undefined;
 };
 export type ResolvedBenchConfig = {
     rootDir: string;
@@ -26,9 +39,10 @@ export type ResolvedBenchConfig = {
     port: number;
     auditPaths?: ReadonlyArray<string> | undefined;
     api?: BenchApiRules | undefined;
+    composed: ReadonlyArray<ResolvedComposeSource>;
 };
 export declare function defineConfig(config: BenchConfig): BenchConfig;
 export declare function findBenchConfigFile(rootDir: string): string | null;
 export declare function findBenchSetupFile(rootDir: string, explicit?: string): string | null;
-export declare function loadBenchConfig(rootDir: string): Promise<ResolvedBenchConfig>;
+export declare function loadBenchConfig(rootDir: string, skipCompose?: boolean): Promise<ResolvedBenchConfig>;
 //# sourceMappingURL=config.d.ts.map

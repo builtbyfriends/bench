@@ -1,11 +1,28 @@
 import { existsSync, readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { createRequire } from "node:module"
+import { basename, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { StoryLayout } from "./csf.ts"
 
 export type BenchApiRules = {
   requireProps?: ReadonlyArray<string> | undefined
   forbidProps?: ReadonlyArray<string> | undefined
+}
+
+export type BenchComposeEntry =
+  | string
+  | {
+      package: string
+      label?: string | undefined
+      stories?: ReadonlyArray<string> | undefined
+    }
+
+export type ResolvedComposeSource = {
+  package: string
+  label: string
+  rootDir: string
+  stories?: ReadonlyArray<string> | undefined
+  setupFile: string | null
 }
 
 export type BenchConfig = {
@@ -18,6 +35,7 @@ export type BenchConfig = {
   port?: number | undefined
   auditPaths?: ReadonlyArray<string> | undefined
   api?: BenchApiRules | undefined
+  compose?: ReadonlyArray<BenchComposeEntry> | undefined
 }
 
 export type ResolvedBenchConfig = {
@@ -32,6 +50,7 @@ export type ResolvedBenchConfig = {
   port: number
   auditPaths?: ReadonlyArray<string> | undefined
   api?: BenchApiRules | undefined
+  composed: ReadonlyArray<ResolvedComposeSource>
 }
 
 function isStringArray(value: unknown): value is ReadonlyArray<string> {
@@ -100,6 +119,37 @@ function parseBenchConfig(raw: unknown, configFile: string): BenchConfig {
     }
     out.api = api
   }
+  if (obj.compose !== undefined) {
+    if (!Array.isArray(obj.compose)) {
+      throw new Error(`Invalid Bench config in ${configFile}: compose must be an array`)
+    }
+    const entries: Array<BenchComposeEntry> = []
+    for (const item of obj.compose) {
+      if (typeof item === "string") {
+        entries.push(item)
+        continue
+      }
+      if (typeof item !== "object" || item === null || Array.isArray(item)) {
+        throw new Error(`Invalid Bench config in ${configFile}: compose entries must be string or { package, label?, stories? }`)
+      }
+      const rec = item as Record<string, unknown>
+      if (typeof rec.package !== "string" || rec.package.trim().length === 0) {
+        throw new Error(`Invalid Bench config in ${configFile}: compose entry requires a non-empty package string`)
+      }
+      if (rec.label !== undefined && typeof rec.label !== "string") {
+        throw new Error(`Invalid Bench config in ${configFile}: compose.label must be a string`)
+      }
+      if (rec.stories !== undefined && !isStringArray(rec.stories)) {
+        throw new Error(`Invalid Bench config in ${configFile}: compose.stories must be string[]`)
+      }
+      entries.push({
+        package: rec.package,
+        label: rec.label,
+        stories: rec.stories
+      })
+    }
+    out.compose = entries
+  }
   return out
 }
 
@@ -164,7 +214,52 @@ export function findBenchSetupFile(rootDir: string, explicit?: string): string |
   return null
 }
 
-export async function loadBenchConfig(rootDir: string): Promise<ResolvedBenchConfig> {
+function resolveComposedPackageDir(absRoot: string, spec: string): string | null {
+  if (spec.startsWith(".") || spec.startsWith("/")) {
+    const candidate = resolve(absRoot, spec)
+    return existsSync(candidate) ? candidate : null
+  }
+  try {
+    const req = createRequire(join(absRoot, "package.json"))
+    const pkgJson = req.resolve(`${spec}/package.json`)
+    return dirname(pkgJson)
+  } catch {
+    return null
+  }
+}
+
+async function resolveComposedSources(
+  absRoot: string,
+  entries: ReadonlyArray<BenchComposeEntry> | undefined
+): Promise<Array<ResolvedComposeSource>> {
+  if (!entries || entries.length === 0) {
+    return []
+  }
+  const out: Array<ResolvedComposeSource> = []
+  for (const entry of entries) {
+    const spec = typeof entry === "string" ? entry : entry.package
+    const dir = resolveComposedPackageDir(absRoot, spec)
+    if (!dir) {
+      throw new Error(`Could not resolve composed Bench package "${spec}" from ${absRoot}.`)
+    }
+    const nested = await loadBenchConfig(dir, true)
+    const pkgName = nested.packageName ?? readPackageName(dir) ?? (spec.startsWith(".") ? basename(dir) : spec)
+    const label = (typeof entry === "object" && entry.label) || pkgName
+    out.push({
+      package: pkgName,
+      label,
+      rootDir: dir,
+      stories: (typeof entry === "object" && entry.stories) || nested.stories,
+      setupFile: nested.setupFile
+    })
+  }
+  return out
+}
+
+export async function loadBenchConfig(
+  rootDir: string,
+  skipCompose = false
+): Promise<ResolvedBenchConfig> {
   const absRoot = resolve(rootDir)
   const configFile = findBenchConfigFile(absRoot)
   let rawConfig: BenchConfig = {}
@@ -180,6 +275,7 @@ export async function loadBenchConfig(rootDir: string): Promise<ResolvedBenchCon
 
   const pkgName = readPackageName(absRoot)
   const setupFile = findBenchSetupFile(absRoot, rawConfig.setup)
+  const composed = skipCompose ? [] : await resolveComposedSources(absRoot, rawConfig.compose)
 
   return {
     rootDir: absRoot,
@@ -192,6 +288,7 @@ export async function loadBenchConfig(rootDir: string): Promise<ResolvedBenchCon
     tokensManifest: rawConfig.tokensManifest,
     port: rawConfig.port ?? 6062,
     auditPaths: rawConfig.auditPaths,
-    api: rawConfig.api
+    api: rawConfig.api,
+    composed
   }
 }

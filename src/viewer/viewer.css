@@ -140,6 +140,30 @@ body,
     color: var(--bench-fg-subtle);
   }
 
+  .bench-nav-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bench-nav-source {
+    margin-inline-start: auto;
+    flex-shrink: 0;
+    max-width: 11ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 1px 5px;
+    border: 1px solid var(--bench-border);
+    border-radius: var(--bench-radius-xs);
+    background: var(--bench-surface-sunken);
+    color: var(--bench-fg-subtle);
+    font-family: var(--bench-font-mono);
+    font-size: 0.625rem;
+    line-height: 1.3;
+  }
+
   .bench-hint {
     display: flex;
     flex-wrap: wrap;
@@ -322,6 +346,13 @@ body,
     border-block-end: 1px solid var(--bench-border);
   }
 
+  .bench-eyebrow-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--bench-space-2);
+  }
+
   .bench-eyebrow {
     margin: 0;
     font-size: var(--bench-text-xs);
@@ -329,6 +360,19 @@ body,
     letter-spacing: var(--bench-tracking-wide);
     text-transform: uppercase;
     color: var(--bench-fg-subtle);
+  }
+
+  .bench-source-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border: 1px solid var(--bench-border);
+    border-radius: var(--bench-radius-xs);
+    background: var(--bench-surface-sunken);
+    color: var(--bench-fg-muted);
+    font-family: var(--bench-font-mono);
+    font-size: 0.6875rem;
+    line-height: 1.4;
   }
 
   .bench-doc-title {

@@ -119,18 +119,29 @@ function resolveCachedPage(
 
 function DocHeader({
   eyebrow,
+  sourceLabel,
   title,
   lead,
   children
 }: {
   eyebrow?: string | undefined
+  sourceLabel?: string | undefined
   title: string
   lead?: string | undefined
   children?: ReactNode
 }) {
   return (
     <header className="bench-doc-header">
-      {eyebrow ? <p className="bench-eyebrow">{eyebrow}</p> : null}
+      {eyebrow || sourceLabel ? (
+        <div className="bench-eyebrow-row">
+          {eyebrow ? <p className="bench-eyebrow">{eyebrow}</p> : null}
+          {sourceLabel ? (
+            <span className="bench-source-badge" data-composed="true">
+              {sourceLabel}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <h1 className="bench-doc-title">{title}</h1>
       {lead ? <p className="bench-lead">{lead}</p> : null}
       {children}
@@ -571,6 +582,7 @@ export function ComponentDocPage({
   )
   const activeComponent = activePage.kind === "ready" ? activePage.component : component
   const specifier =
+    activeComponent.source?.package ??
     packageName ??
     (activeComponent.componentFile
       ? `./${activeComponent.componentFile.replace(/\.[jt]sx?$/, "")}`
@@ -641,7 +653,14 @@ export function ComponentDocPage({
   if (DocContent && docCtx) {
     return (
       <article data-bench-component-page={slug} data-bench-chrome="" className="bench-doc bench-mdx">
-        <p className="bench-eyebrow">{category}</p>
+        <div className="bench-eyebrow-row">
+          <p className="bench-eyebrow">{category}</p>
+          {activeComponent.source ? (
+            <span className="bench-source-badge" data-composed="true">
+              {activeComponent.source.label}
+            </span>
+          ) : null}
+        </div>
         <DocPageContext.Provider value={docCtx}>
           {createElement(DocContent, { components: MDX_COMPONENTS })}
         </DocPageContext.Provider>
@@ -651,7 +670,7 @@ export function ComponentDocPage({
 
   return (
     <article data-bench-component-page={slug} data-bench-chrome="" className="bench-doc">
-      <DocHeader eyebrow={category} title={label}>
+      <DocHeader eyebrow={category} sourceLabel={activeComponent.source?.label} title={label}>
         {importLine ? (
           <pre className="bench-import">
             <code>{importLine}</code>

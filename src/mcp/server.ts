@@ -8,8 +8,14 @@ import { renderComponentDoc, renderLlmsIndex, renderSearchMarkdown, searchCompon
 import { checkProjectDocs } from "../doc-templates.ts"
 import { startEphemeralViewerServer } from "../ephemeral-server.ts"
 import type { EphemeralViewerHandle } from "../ephemeral-server.ts"
-import { buildManifest } from "../manifest.ts"
-import type { ComponentEntry, ComponentManifest, TokenSummary } from "../manifest.ts"
+import { buildManifest, resolveStoryDiskPath } from "../manifest.ts"
+import type {
+  ComponentEntry,
+  ComponentManifest,
+  ComponentSource,
+  ComposeScanSource,
+  TokenSummary
+} from "../manifest.ts"
 import { blockingA11yViolations, ViewerBrowserPool } from "./browser.ts"
 import type { AxeViolationSummary, RenderStoryResult, StoryLayoutMetrics } from "./browser.ts"
 
@@ -18,6 +24,7 @@ export type ComponentViewerMcpOptions = {
   viewerUrl?: string | undefined
   storyGlobs?: ReadonlyArray<string> | undefined
   tokensManifest?: string | undefined
+  compose?: ReadonlyArray<ComposeScanSource> | undefined
   browserPool?: ViewerBrowserPool | undefined
 }
 
@@ -46,6 +53,7 @@ type ComponentListSummary = {
   title: string
   storyFile: string
   componentFile?: string | undefined
+  source?: ComponentSource | undefined
   propCount: number
   stories: ReadonlyArray<{
     id: string
@@ -134,6 +142,7 @@ function registerCatalogTools(server: McpServer, rootDir: string, scan: () => Co
         title: component.title,
         storyFile: component.storyFile,
         componentFile: component.componentFile,
+        ...(component.source ? { source: component.source } : {}),
         propCount: component.props.length,
         stories: component.stories.map((story) => ({
           id: story.id,
@@ -203,7 +212,7 @@ function registerCatalogTools(server: McpServer, rootDir: string, scan: () => Co
 
       const payload: GetComponentPayload = { ...match }
       if (includeSource !== false) {
-        const storyPath = resolve(rootDir, match.storyFile)
+        const storyPath = resolveStoryDiskPath(rootDir, match.storyFile, match.source)
         if (existsSync(storyPath)) {
           payload.storySource = readFileSync(storyPath, "utf8")
         }
@@ -454,7 +463,8 @@ export function createComponentViewerMcpServer(options: ComponentViewerMcpOption
     buildManifest({
       rootDir,
       storyGlobs: options.storyGlobs,
-      tokensManifest: options.tokensManifest
+      tokensManifest: options.tokensManifest,
+      compose: options.compose
     })
 
   const server = new McpServer({

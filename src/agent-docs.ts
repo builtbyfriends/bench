@@ -3,7 +3,12 @@ import { basename, dirname, join, resolve } from "node:path"
 import { parseSync } from "oxc-parser"
 import { z } from "zod"
 import { BENCH_LAYERS, BENCH_LAYER_DESCRIPTIONS } from "./doc-sections.ts"
-import { extractComponentProps, slugify } from "./manifest.ts"
+import {
+  extractComponentProps,
+  resolveComponentDiskPath,
+  resolveStoryDiskPath,
+  slugify
+} from "./manifest.ts"
 import type { ComponentEntry, ComponentManifest, ComponentPropDoc } from "./manifest.ts"
 
 export type SubPartPropsDoc = {
@@ -227,8 +232,9 @@ function readUiSdkDocInfo(rootDir: string, primitive: string | undefined): UiSdk
 }
 
 function readColocatedDocSummary(rootDir: string, component: ComponentEntry): string | undefined {
-  const storyDir = dirname(resolve(rootDir, component.storyFile))
-  const base = basename(component.storyFile).replace(/\.stories\.[jt]sx?$/, "")
+  const storyAbs = resolveStoryDiskPath(rootDir, component.storyFile, component.source)
+  const storyDir = dirname(storyAbs)
+  const base = basename(storyAbs).replace(/\.stories\.[jt]sx?$/, "")
   const candidates = [
     join(storyDir, `${component.name}.mdx`),
     join(storyDir, `${component.name}.md`),
@@ -259,7 +265,7 @@ function readStoryOrJsDocSummary(
   if (jsdocMatch?.[1]) {
     return jsdocMatch[1].replace(/\*\/\s*$/, "").trim()
   }
-  const storyAbs = resolve(rootDir, component.storyFile)
+  const storyAbs = resolveStoryDiskPath(rootDir, component.storyFile, component.source)
   if (!existsSync(storyAbs)) {
     return undefined
   }
@@ -290,8 +296,9 @@ function collectSubPartProps(
 }
 
 export function extractComponentSurface(rootDir: string, component: ComponentEntry): ComponentDocSurface {
-  const pkg = readPackageMeta(rootDir)
-  const componentAbs = component.componentFile ? resolve(rootDir, component.componentFile) : undefined
+  const effectiveRoot = component.source?.rootDir ?? rootDir
+  const pkg = readPackageMeta(effectiveRoot)
+  const componentAbs = resolveComponentDiskPath(rootDir, component)
   const source = componentAbs && existsSync(componentAbs) ? readFileSync(componentAbs, "utf8") : ""
 
   const runtimeExports =
@@ -428,8 +435,12 @@ function appendMdxStories(lines: Array<string>, component: ComponentEntry): void
   }
 }
 
-function readStorySource(rootDir: string, storyFile: string, maxSourceLines?: number): string | undefined {
-  const storyAbs = resolve(rootDir, storyFile)
+function readStorySource(
+  rootDir: string,
+  component: ComponentEntry,
+  maxSourceLines?: number
+): string | undefined {
+  const storyAbs = resolveStoryDiskPath(rootDir, component.storyFile, component.source)
   if (!existsSync(storyAbs)) {
     return undefined
   }
@@ -496,7 +507,7 @@ export function renderComponentDoc(
   )
 
   if (includeSource) {
-    const source = readStorySource(rootDir, component.storyFile, options.maxSourceLines)
+    const source = readStorySource(rootDir, component, options.maxSourceLines)
     if (source) {
       lines.push(
         "## Usage (CSF 4 Stories)",
@@ -546,9 +557,10 @@ export function renderLlmsIndex(
     const surface = extractComponentSurface(rootDir, component)
     const storyLabel = component.stories.length === 1 ? "1 story" : `${component.stories.length} stories`
     const partsNote = surface.exportedParts.length > 1 ? `, ${surface.exportedParts.length} parts` : ""
+    const sourceNote = component.source ? ` [${component.source.label}]` : ""
     const summaryText = surface.summary ? ` — ${surface.summary}` : ""
     lines.push(
-      `- [${component.name}](./components/${slug}.${ext}): ${component.title}${summaryText} (${storyLabel}${partsNote}).`
+      `- [${component.name}](./components/${slug}.${ext})${sourceNote}: ${component.title}${summaryText} (${storyLabel}${partsNote}).`
     )
   }
   lines.push("")

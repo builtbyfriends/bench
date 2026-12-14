@@ -871,7 +871,8 @@ function collectWatchedComponentFiles(rootDir, components) {
         if (!component.componentFile) {
             continue;
         }
-        const absPath = resolve(rootDir, component.componentFile);
+        const baseDir = component.source?.rootDir ?? rootDir;
+        const absPath = resolve(baseDir, component.componentFile);
         if (seen.has(absPath) || !existsSync(absPath)) {
             continue;
         }
@@ -881,7 +882,7 @@ function collectWatchedComponentFiles(rootDir, components) {
     }
     return out;
 }
-function computeManifestFingerprint(rootDir, storyFiles, storyGlobs, tokensManifest) {
+function computeManifestFingerprint(rootDir, storyFiles, storyGlobs, tokensManifest, composedScans) {
     const hash = createHash("sha1");
     hash.update(rootDir);
     if (storyGlobs && storyGlobs.length > 0) {
@@ -896,6 +897,15 @@ function computeManifestFingerprint(rootDir, storyFiles, storyGlobs, tokensManif
         if (sibling !== filePath && existsSync(sibling)) {
             const siblingStat = statSync(sibling);
             hash.update(`${sibling}:${siblingStat.mtimeMs}:${siblingStat.size}\n`);
+        }
+    }
+    if (composedScans && composedScans.length > 0) {
+        for (const item of composedScans) {
+            hash.update(`\0compose:${item.source.package}:${item.source.label}:${item.source.rootDir}\0`);
+            for (const filePath of item.storyFiles) {
+                const stat = statSync(filePath);
+                hash.update(`${filePath}:${stat.mtimeMs}:${stat.size}\n`);
+            }
         }
     }
     if (tokensManifest) {
@@ -926,10 +936,28 @@ function readCachedManifest(cacheFile, fingerprint) {
     }
     return undefined;
 }
+export function resolveStoryDiskPath(rootDir, storyFile, source) {
+    if (source) {
+        const prefix = `${source.package}::`;
+        const rel = storyFile.startsWith(prefix) ? storyFile.slice(prefix.length) : storyFile;
+        return resolve(source.rootDir, rel);
+    }
+    return resolve(rootDir, storyFile);
+}
+export function resolveComponentDiskPath(rootDir, component) {
+    if (!component.componentFile) {
+        return undefined;
+    }
+    return resolve(component.source?.rootDir ?? rootDir, component.componentFile);
+}
 export function buildManifest(options) {
     const rootDir = resolve(options.rootDir);
     const storyFiles = findStoryFiles(rootDir, options.storyGlobs);
-    const fingerprint = computeManifestFingerprint(rootDir, storyFiles, options.storyGlobs, options.tokensManifest);
+    const composedScans = (options.compose ?? []).map((source) => ({
+        source,
+        storyFiles: findStoryFiles(resolve(source.rootDir), source.storyGlobs)
+    }));
+    const fingerprint = computeManifestFingerprint(rootDir, storyFiles, options.storyGlobs, options.tokensManifest, composedScans);
     const cacheFile = cachePathFor(rootDir);
     const cached = readCachedManifest(cacheFile, fingerprint);
     if (cached) {
@@ -944,6 +972,33 @@ export function buildManifest(options) {
         }
         components.push(entry);
         stories.push(...entry.stories);
+    }
+    for (const { source, storyFiles: composedFiles } of composedScans) {
+        const composedRoot = resolve(source.rootDir);
+        const tag = {
+            package: source.package,
+            label: source.label,
+            rootDir: composedRoot
+        };
+        for (const filePath of composedFiles) {
+            const entry = parseStoryFile(composedRoot, filePath);
+            if (!entry) {
+                continue;
+            }
+            const keyPrefix = `${source.package}::`;
+            const taggedStories = entry.stories.map((story) => ({
+                ...story,
+                filePath: `${keyPrefix}${story.filePath}`,
+                source: tag
+            }));
+            components.push({
+                ...entry,
+                storyFile: `${keyPrefix}${entry.storyFile}`,
+                stories: taggedStories,
+                source: tag
+            });
+            stories.push(...taggedStories);
+        }
     }
     const manifest = {
         generatedAt: new Date().toISOString(),

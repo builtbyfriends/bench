@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import mdx from "@mdx-js/rollup";
 import { renderComponentDoc, renderLlmsIndex } from "./agent-docs.js";
 import { resolveDocForComponent } from "./doc-templates.js";
-import { buildManifest, slugify } from "./manifest.js";
+import { buildManifest, resolveStoryDiskPath, slugify } from "./manifest.js";
 import { pageMdxOptions } from "./mdx-options.js";
 export const VIRTUAL_REGISTRY_ID = "virtual:bench/registry";
 const RESOLVED_REGISTRY_ID = `\0${VIRTUAL_REGISTRY_ID}`;
@@ -13,10 +13,15 @@ const VIEWER_INDEX_PATH = (existsSync(resolve(import.meta.dirname, "viewer/index
     ? resolve(import.meta.dirname, "viewer/index.js")
     : resolve(import.meta.dirname, "viewer/index.ts")).replaceAll("\\", "/");
 function generateRegistryModule(manifest, title) {
-    const uniqueFiles = [...new Set(manifest.stories.map((story) => story.filePath))];
-    const loaders = uniqueFiles
-        .map((filePath) => {
-        const absPath = resolve(manifest.rootDir, filePath).replaceAll("\\", "/");
+    const storyFileSources = new Map();
+    for (const story of manifest.stories) {
+        if (!storyFileSources.has(story.filePath)) {
+            storyFileSources.set(story.filePath, story.source);
+        }
+    }
+    const loaders = [...storyFileSources.entries()]
+        .map(([filePath, source]) => {
+        const absPath = resolveStoryDiskPath(manifest.rootDir, filePath, source).replaceAll("\\", "/");
         return `  ${JSON.stringify(filePath)}: () => import(${JSON.stringify(absPath)}),`;
     })
         .join("\n");
@@ -42,13 +47,26 @@ function generateRegistryModule(manifest, title) {
     ].join("\n");
 }
 function generateVirtualEntryModule(options) {
-    const setupLoader = options.setupFile
+    const composedSetupImports = (options.composedSetupFiles ?? []).map((file, index) => `  const composedSetup${index} = await import(${JSON.stringify(file.replaceAll("\\", "/"))});`);
+    const composedDecorators = (options.composedSetupFiles ?? []).map((_, index) => `...(composedSetup${index}.decorators ?? []),`);
+    const needsSetupLoader = Boolean(options.setupFile) || composedSetupImports.length > 0;
+    const setupLoader = needsSetupLoader
         ? [
             `const pathname = window.location.pathname;`,
             `const needsSetup = pathname.startsWith("/story/") || pathname.startsWith("/component/") || pathname.startsWith("/page/");`,
-            `const benchSetup = needsSetup ? await import(${JSON.stringify(options.setupFile.replaceAll("\\", "/"))}) : {};`
+            `let benchSetup = {};`,
+            `let composedDecorators = [];`,
+            `if (needsSetup) {`,
+            ...(options.setupFile
+                ? [`  benchSetup = await import(${JSON.stringify(options.setupFile.replaceAll("\\", "/"))});`]
+                : []),
+            ...composedSetupImports,
+            ...(composedDecorators.length > 0
+                ? [`  composedDecorators = [${composedDecorators.join(" ")}];`]
+                : []),
+            `}`
         ].join("\n")
-        : `const benchSetup = {};`;
+        : `const benchSetup = {};\nconst composedDecorators = [];`;
     return [
         `import { StrictMode, createElement } from "react";`,
         `import { createRoot } from "react-dom/client";`,
@@ -63,7 +81,7 @@ function generateVirtualEntryModule(options) {
         `      null,`,
         `      createElement(ViewerApp, {`,
         `        registry: { title: viewerTitle, manifest, storyLoaders, docLoaders },`,
-        `        decorators: benchSetup.decorators,`,
+        `        decorators: [...composedDecorators, ...(benchSetup.decorators ?? [])],`,
         `        pages: benchSetup.pages,`,
         `        packageName: ${JSON.stringify(options.packageName)},`,
         `        defaultLayout: ${JSON.stringify(options.defaultLayout)}`,
@@ -99,7 +117,8 @@ export function componentViewer(options = {}) {
         cachedManifest ??= buildManifest({
             rootDir,
             storyGlobs: options.stories,
-            tokensManifest: options.tokensManifest
+            tokensManifest: options.tokensManifest,
+            compose: options.compose
         });
         return cachedManifest;
     };
@@ -132,8 +151,12 @@ export function componentViewer(options = {}) {
                 return generateRegistryModule(getManifest(), title);
             }
             if (id === RESOLVED_ENTRY_ID) {
+                const composedSetupFiles = (options.compose ?? [])
+                    .map((item) => item.setupFile)
+                    .filter((file) => Boolean(file));
                 return generateVirtualEntryModule({
                     setupFile: options.setupFile,
+                    composedSetupFiles,
                     packageName: options.packageName,
                     defaultLayout: options.defaultLayout
                 });

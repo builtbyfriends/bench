@@ -84,6 +84,24 @@ export default defineConfig({
 | `bench docs` / `bench check-docs` | Generate and validate component Markdown/MDX documentation |
 | `bench mcp` | Start the stdio MCP server |
 
+## Composing Upstream Packages
+
+Pull stories and docs from an upstream design-system package or sibling workspace directory into your Bench viewer via `compose` in `bench.config.ts` (or `bench.config.json`):
+
+```ts
+import { defineConfig } from "@builtbyfriends/bench"
+
+export default defineConfig({
+  title: "App UI",
+  compose: [
+    "seven-years",
+    { package: "../core-ui", label: "core-ui" }
+  ]
+})
+```
+
+Composed components appear alongside local ones in the sidebar, doc header, Composition tree, CLI (`bench list` / `bench show`), and `/llms.txt` with a subtle package badge so you can always tell what comes from an upstream package vs. local code. `bench check-docs` validates only local components.
+
 ## Example Design System
 
 See [`examples/design-system`](./examples/design-system) for a minimal, complete design system with OKLCH light/dark tokens (`tokens/tokens.json` + `tokens/tokens.css`), a `Button` with variants/sizes/loading states, a linked `Spinner` subcomponent in **Composition**, and MDX docs with `<Playground />` at the top:

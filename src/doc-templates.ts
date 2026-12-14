@@ -7,7 +7,7 @@ import { BENCH_LAYERS, BENCH_LAYER_GUIDE, MDX_DOC_SECTIONS } from "./doc-section
 import { basename, dirname, extname, join, relative, resolve } from "node:path"
 import { extractComponentSurface } from "./agent-docs.ts"
 import type { DocFormat } from "./agent-docs.ts"
-import { buildManifest, slugify } from "./manifest.ts"
+import { buildManifest, resolveStoryDiskPath, slugify } from "./manifest.ts"
 import type { ComponentEntry, ComponentManifest } from "./manifest.ts"
 
 export const REQUIRED_DOC_SECTIONS = ["Purpose", "When Not to Use", "Do / Don't", "Accessibility"] as const
@@ -671,8 +671,10 @@ export function resolveDocForComponent(
   component: ComponentEntry,
   docsDir = "docs"
 ): string | undefined {
-  const storyDir = dirname(resolve(rootDir, component.storyFile))
-  const base = basename(component.storyFile).replace(/\.stories\.[jt]sx?$/, "")
+  const effectiveRoot = component.source?.rootDir ?? rootDir
+  const storyAbs = resolveStoryDiskPath(rootDir, component.storyFile, component.source)
+  const storyDir = dirname(storyAbs)
+  const base = basename(storyAbs).replace(/\.stories\.[jt]sx?$/, "")
   const slug = slugify(component.name)
 
   const candidates = [
@@ -680,8 +682,8 @@ export function resolveDocForComponent(
     join(storyDir, `${component.name}.md`),
     join(storyDir, `${base}.mdx`),
     join(storyDir, `${base}.md`),
-    resolve(rootDir, docsDir, "components", `${slug}.mdx`),
-    resolve(rootDir, docsDir, "components", `${slug}.md`)
+    resolve(effectiveRoot, docsDir, "components", `${slug}.mdx`),
+    resolve(effectiveRoot, docsDir, "components", `${slug}.md`)
   ]
 
   for (const candidate of candidates) {
@@ -847,7 +849,8 @@ export function checkProjectDocs(
   let checkedDocs = 0
   let failedDocs = 0
 
-  for (const component of manifest.components) {
+  const localComponents = manifest.components.filter((component) => !component.source)
+  for (const component of localComponents) {
     const isExample = component.title.split("/")[0]?.trim() === "Examples"
     const storyIssues: Array<DocValidationIssue> = []
     if (!isValidLayerTitle(component.title)) {
@@ -894,7 +897,7 @@ export function checkProjectDocs(
 
   return {
     ok: issues.length === 0,
-    totalComponents: manifest.components.length,
+    totalComponents: localComponents.length,
     checkedDocs,
     failedDocs,
     issues
