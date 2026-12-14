@@ -191,13 +191,14 @@ const COMMAND_HELP = {
     "  bench check-docs --plain"
   ].join("\n"),
   eval: [
-    "Usage: bench eval --scenarios <file.json> [--model deepseek/deepseek-v4-flash] [--package <name>] [--offline] [--out <report.md>] [--plain] [--root <dir>]",
+    "Usage: bench eval (--scenarios <file.json> | --skill <bench|bench-categorize|bench-align|all>) [--model deepseek/deepseek-v4-flash] [--package <name>] [--offline] [--ab] [--out <report.md>] [--plain] [--root <dir>]",
     "",
-    "Runs repeatable component discoverability evals via Vercel AI Gateway (AI_GATEWAY_API_KEY) using bench's list_components + get_component tools.",
+    "Runs repeatable component discoverability evals or bundled skill evals (bench, bench-categorize, bench-align) via Vercel AI Gateway (AI_GATEWAY_API_KEY) or deterministic --offline fixtures.",
     "",
     "Examples:",
     "  bench eval --scenarios scripts/eval/discoverability.json --package seven-years --plain",
-    "  bench eval --scenarios scripts/eval/discoverability.json --package seven-years --offline"
+    "  bench eval --skill all --offline --ab --plain",
+    "  bench eval --skill bench-align --ab --plain"
   ].join("\n"),
   manifest: [
     "Usage: bench manifest [--out <file>] [--tokens <path>] [--root <dir>]",
@@ -1233,12 +1234,80 @@ async function handleChanged(ctx: CommandContext): Promise<CliResult> {
 }
 
 async function handleEval(ctx: CommandContext): Promise<CliResult> {
+  const skillArg = readFlag(ctx.argv, "skill")
   const scenariosArg = readFlag(ctx.argv, "scenarios")
+
+  if (skillArg) {
+    const validSkills = new Set(["bench", "bench-categorize", "bench-align", "all"])
+    if (!validSkills.has(skillArg)) {
+      return failJson({
+        code: "INVALID_ARGUMENT",
+        message: `Unknown --skill "${skillArg}". Expected one of: bench, bench-categorize, bench-align, all.`,
+        suggestions: ["Example: `bench eval --skill all --offline --ab --plain`"]
+      })
+    }
+    try {
+      const { loadSkillEvalScenarios, renderSkillEvalMarkdown, runSkillEval } = await import(
+        "./skill-eval.ts"
+      )
+      const { DEFAULT_DISCOVERABILITY_MODEL } = await import("./discoverability-eval.ts")
+      const scenarioPath = scenariosArg
+        ? resolve(ctx.rootDir, scenariosArg)
+        : resolve(import.meta.dirname, "../evals/skills/bench-skills.json")
+      const scenarios = loadSkillEvalScenarios(
+        scenarioPath,
+        skillArg as "bench" | "bench-categorize" | "bench-align" | "all"
+      )
+      const summary = await runSkillEval({
+        rootDir: ctx.rootDir,
+        scenarios,
+        packageName: readFlag(ctx.argv, "package"),
+        model: readFlag(ctx.argv, "model") ?? DEFAULT_DISCOVERABILITY_MODEL,
+        gatewayUrl: readFlag(ctx.argv, "gateway-url"),
+        apiKey: process.env.AI_GATEWAY_API_KEY ?? process.env.VERCEL_AI_GATEWAY_API_KEY,
+        offline: hasFlag(ctx.argv, "--offline"),
+        ab: hasFlag(ctx.argv, "--ab")
+      })
+
+      const outPath = readFlag(ctx.argv, "out")
+      if (outPath) {
+        const resolvedOut = resolve(ctx.rootDir, outPath)
+        mkdirSync(resolve(resolvedOut, ".."), { recursive: true })
+        writeFileSync(resolvedOut, renderSkillEvalMarkdown(summary), "utf8")
+      }
+
+      if (hasFlag(ctx.argv, "--plain")) {
+        return {
+          exitCode: summary.failed === 0 ? 0 : 1,
+          stdout: renderSkillEvalMarkdown(summary),
+          stderr: ""
+        }
+      }
+
+      return {
+        exitCode: summary.failed === 0 ? 0 : 1,
+        stdout: `${JSON.stringify({ ok: summary.failed === 0, data: summary }, null, 2)}\n`,
+        stderr: ""
+      }
+    } catch (cause: unknown) {
+      const message = cause instanceof Error ? cause.message : String(cause)
+      return failJson({
+        code: "EVAL_FAILED",
+        message,
+        suggestions: [
+          "Pass --offline to verify skill eval fixtures without calling the API.",
+          "Set AI_GATEWAY_API_KEY for live A/B skill runs."
+        ]
+      })
+    }
+  }
+
   if (!scenariosArg) {
     return failJson({
       code: "MISSING_ARGUMENT",
-      message: "Missing --scenarios <file.json> for `bench eval`.",
+      message: "Missing --scenarios <file.json> or --skill <bench|bench-categorize|bench-align|all> for `bench eval`.",
       suggestions: [
+        "Example: `bench eval --skill all --offline --ab --plain`",
         "Example: `bench eval --scenarios scripts/eval/discoverability.json --package seven-years --plain`"
       ]
     })
