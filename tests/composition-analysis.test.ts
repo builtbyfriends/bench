@@ -1,0 +1,248 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { runBenchAnalysis, validateProposedComposition } from "../src/analyze.ts"
+import { runCli } from "../src/cli-commands.ts"
+import { buildCompositionGraph } from "../src/composition-graph.ts"
+import { buildManifest } from "../src/manifest.ts"
+import { buildCompositionPalette, findSimilarComponents } from "../src/similarity.ts"
+
+const tempDirs: Array<string> = []
+
+function createFixtureDesignSystem(): string {
+  const dir = mkdtempSync(join(tmpdir(), "bench-analysis-"))
+  tempDirs.push(dir)
+  mkdirSync(join(dir, "src"), { recursive: true })
+
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ name: "@acme/ui", exports: { ".": "./src/index.ts" } }, null, 2),
+    "utf8"
+  )
+
+  // Primitive: Spinner
+  writeFileSync(
+    join(dir, "src/Spinner.tsx"),
+    `export type SpinnerProps = { size: "sm" | "md" };\nexport function Spinner({ size }: SpinnerProps) { return <span data-slot="spinner" data-size={size} />; }\n`,
+    "utf8"
+  )
+  writeFileSync(
+    join(dir, "src/Spinner.stories.tsx"),
+    `import { Spinner } from "./Spinner";\nexport default { title: "Primitives/Spinner", component: Spinner, args: { size: "sm" } };\nexport const Default = {};\n`,
+    "utf8"
+  )
+
+  // Component: Button (uses Spinner)
+  writeFileSync(
+    join(dir, "src/Button.tsx"),
+    [
+      'import { Spinner } from "./Spinner";',
+      'export type ButtonProps = { variant: "solid" | "ghost"; label: string; loading?: boolean };',
+      'export function Button({ variant, label, loading }: ButtonProps) {',
+      '  return <button type="button" data-slot="button" data-variant={variant} style={{ color: "var(--ds-fg)" }}>{loading ? <Spinner size="sm" /> : null}<span>{label}</span></button>;',
+      "}"
+    ].join("\n"),
+    "utf8"
+  )
+  writeFileSync(
+    join(dir, "src/Button.stories.tsx"),
+    `import { Button } from "./Button";\nexport default { title: "Components/Button", component: Button, args: { variant: "solid", label: "Save" } };\nexport const Default = {};\n`,
+    "utf8"
+  )
+
+  // Block 1: InviteBanner (near-duplicate of UpgradeBanner)
+  writeFileSync(
+    join(dir, "src/InviteBanner.tsx"),
+    [
+      'import { Button } from "./Button";',
+      "export type InviteBannerProps = { title: string; description: string; ctaLabel: string; onAction: () => void };",
+      "export function InviteBanner({ title, description, ctaLabel, onAction }: InviteBannerProps) {",
+      '  return <section data-slot="banner" style={{ background: "var(--ds-surface)", borderRadius: "var(--ds-radius-md)" }}><header><h2>{title}</h2><p>{description}</p></header><Button variant="solid" label={ctaLabel} /></section>;',
+      "}"
+    ].join("\n"),
+    "utf8"
+  )
+  writeFileSync(
+    join(dir, "src/InviteBanner.stories.tsx"),
+    `import { InviteBanner } from "./InviteBanner";\nexport default { title: "Blocks/Invite Banner", component: InviteBanner, args: { title: "Invite", description: "Add teammates", ctaLabel: "Send", onAction: () => {} } };\nexport const Default = {};\n`,
+    "utf8"
+  )
+
+  // Block 2: UpgradeBanner (nearly identical structure, props, and tokens to InviteBanner)
+  writeFileSync(
+    join(dir, "src/UpgradeBanner.tsx"),
+    [
+      'import { Button } from "./Button";',
+      "export type UpgradeBannerProps = { heading: string; subtitle: string; ctaLabel: string; onAction: () => void };",
+      "export function UpgradeBanner({ heading, subtitle, ctaLabel, onAction }: UpgradeBannerProps) {",
+      '  return <section data-slot="banner" style={{ background: "var(--ds-surface)", borderRadius: "var(--ds-radius-md)" }}><header><h2>{heading}</h2><p>{subtitle}</p></header><Button variant="solid" label={ctaLabel} /></section>;',
+      "}"
+    ].join("\n"),
+    "utf8"
+  )
+  writeFileSync(
+    join(dir, "src/UpgradeBanner.stories.tsx"),
+    `import { UpgradeBanner } from "./UpgradeBanner";\nexport default { title: "Blocks/Upgrade Banner", component: UpgradeBanner, args: { heading: "Upgrade", subtitle: "Unlock more", ctaLabel: "Upgrade", onAction: () => {} } };\nexport const Default = {};\n`,
+    "utf8"
+  )
+
+  // Smelly Block: BooleanSoupCard (3+ custom booleans + raw <button>)
+  writeFileSync(
+    join(dir, "src/BooleanSoupCard.tsx"),
+    [
+      "export type BooleanSoupCardProps = { showHeader?: boolean; hideFooter?: boolean; isCompact?: boolean; hasBorder?: boolean };",
+      "export function BooleanSoupCard({ showHeader, hideFooter, isCompact }: BooleanSoupCardProps) {",
+      '  return <div data-compact={isCompact}>{showHeader ? <header>Hi</header> : null}<button type="button">Raw</button>{!hideFooter ? <footer>Bye</footer> : null}</div>;',
+      "}"
+    ].join("\n"),
+    "utf8"
+  )
+  writeFileSync(
+    join(dir, "src/BooleanSoupCard.stories.tsx"),
+    `import { BooleanSoupCard } from "./BooleanSoupCard";\nexport default { title: "Blocks/Boolean Soup Card", component: BooleanSoupCard, args: {} };\nexport const Default = {};\n`,
+    "utf8"
+  )
+
+  // Layer-inverting Primitive: BadPrimitive imports a Block!
+  writeFileSync(
+    join(dir, "src/BadPrimitive.tsx"),
+    [
+      'import { InviteBanner } from "./InviteBanner";',
+      "export function BadPrimitive() { return <InviteBanner title=\"x\" description=\"y\" ctaLabel=\"z\" onAction={() => {}} />; }"
+    ].join("\n"),
+    "utf8"
+  )
+  writeFileSync(
+    join(dir, "src/BadPrimitive.stories.tsx"),
+    `import { BadPrimitive } from "./BadPrimitive";\nexport default { title: "Primitives/Bad Primitive", component: BadPrimitive, args: {} };\nexport const Default = {};\n`,
+    "utf8"
+  )
+
+  return dir
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()
+    if (dir) rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+describe("Composition graph, similarity engine, palette, and closed-world validator", () => {
+  it("builds resolved dependency edges, detects layer inversions, smells, and repeated motifs", () => {
+    const dir = createFixtureDesignSystem()
+    const manifest = buildManifest({ rootDir: dir })
+    const graph = buildCompositionGraph(dir, manifest)
+
+    const button = graph.nodes.find((n) => n.name === "Button")
+    const spinner = graph.nodes.find((n) => n.name === "Spinner")
+    expect(button?.uses).toContain("primitives-spinner")
+    expect(spinner?.usedBy).toContain("components-button")
+
+    // Detects Primitive -> Block layer inversion.
+    expect(graph.layerInversions).toHaveLength(1)
+    expect(graph.layerInversions[0]?.from).toBe("Primitives/Bad Primitive")
+    expect(graph.layerInversions[0]?.to).toBe("Blocks/Invite Banner")
+
+    // Detects boolean-prop-soup and raw-html-reimplementation smells.
+    const smellCodes = new Set(graph.smells.map((s) => s.code))
+    expect(smellCodes.has("boolean-prop-soup")).toBe(true)
+    expect(smellCodes.has("raw-html-reimplementation")).toBe(true)
+
+    // Mines the repeated <section><header><h2><p></header><Button /></section> motif across both banners.
+    expect(graph.repeatedMotifs.length).toBeGreaterThan(0)
+    const bannerMotif = graph.repeatedMotifs.find((m) =>
+      m.occurrences.some((o) => o.component === "InviteBanner") &&
+      m.occurrences.some((o) => o.component === "UpgradeBanner")
+    )
+    expect(bannerMotif).toBeDefined()
+  })
+
+  it("detects near-duplicate blocks with high multi-signal similarity and builds a ranked palette", async () => {
+    const dir = createFixtureDesignSystem()
+    const manifest = buildManifest({ rootDir: dir })
+    const report = await findSimilarComponents({ rootDir: dir, manifest, layer: "Blocks" })
+
+    const bannerPair = report.candidatePairs.find(
+      (p) =>
+        (p.a.name === "InviteBanner" && p.b.name === "UpgradeBanner") ||
+        (p.a.name === "UpgradeBanner" && p.b.name === "InviteBanner")
+    )
+    expect(bannerPair).toBeDefined()
+    expect(bannerPair!.combinedScore).toBeGreaterThanOrEqual(0.8)
+    expect(bannerPair!.scores.wlJsx).toBeGreaterThanOrEqual(0.9)
+    expect(bannerPair!.scores.props).toBeGreaterThanOrEqual(0.9)
+    expect(bannerPair!.scores.styleTokens).toBeGreaterThanOrEqual(0.9)
+    expect(bannerPair!.sharedDependencies).toContain("components-button")
+    expect(bannerPair!.sharedTokens).toContain("--ds-surface")
+
+    const palette = buildCompositionPalette({ rootDir: dir, manifest, query: "button action" })
+    expect(palette.primitives.some((p) => p.name === "Spinner")).toBe(true)
+    expect(palette.components[0]?.name).toBe("Button")
+    expect(palette.components[0]?.importSpecifier).toBe("@acme/ui")
+    expect(palette.components[0]?.usedByCount).toBe(2)
+  })
+
+  it("validates proposed TSX compositions against the manifest (closed-world anti-hallucination)", () => {
+    const dir = createFixtureDesignSystem()
+    const manifest = buildManifest({ rootDir: dir })
+
+    const valid = validateProposedComposition({
+      rootDir: dir,
+      manifest,
+      packageName: "@acme/ui",
+      code: [
+        "```tsx",
+        'import { Button } from "@acme/ui";',
+        'export function ConfirmBar() { return <Button variant="solid" label="Confirm" />; }',
+        "```"
+      ].join("\n")
+    })
+    expect(valid.ok).toBe(true)
+
+    const invalid = validateProposedComposition({
+      rootDir: dir,
+      manifest,
+      packageName: "@acme/ui",
+      apiRules: { forbidProps: ["className"] },
+      code: [
+        'import { Button, FakeCard } from "@acme/ui";',
+        'export function Bad() { return <FakeCard><Button className="x" /><button style={{ color: "#ff0000" }}>No</button></FakeCard>; }'
+      ].join("\n")
+    })
+    expect(invalid.ok).toBe(false)
+    const codes = new Set(invalid.issues.map((i) => i.code))
+    expect(codes.has("HALLUCINATED_IMPORT")).toBe(true)
+    expect(codes.has("MISSING_REQUIRED_PROP")).toBe(true)
+    expect(codes.has("FORBIDDEN_PROP")).toBe(true)
+    expect(codes.has("RAW_HTML_CONTROL")).toBe(true)
+    expect(codes.has("HARDCODED_HEX_COLOR")).toBe(true)
+  })
+
+  it("runs bench graph, similar, palette, and analyze --offline via CLI", async () => {
+    const dir = createFixtureDesignSystem()
+    const graphRes = await runCli(["graph", "--plain", "--root", dir])
+    expect(graphRes.exitCode).toBe(0)
+    expect(graphRes.stdout).toContain("Layer inversions:")
+
+    const similarRes = await runCli(["similar", "--layer", "Blocks", "--plain", "--root", dir])
+    expect(similarRes.exitCode).toBe(0)
+    expect(similarRes.stdout).toContain("Invite Banner")
+    expect(similarRes.stdout).toContain("Upgrade Banner")
+
+    const paletteRes = await runCli(["palette", "--plain", "--root", dir])
+    expect(paletteRes.exitCode).toBe(0)
+    expect(paletteRes.stdout).toContain("Button")
+
+    const analyzeRes = await runCli(["analyze", "--align", "--offline", "--md", "--root", dir])
+    expect(analyzeRes.exitCode).toBe(0)
+    expect(analyzeRes.stdout).toContain("# Bench Composition & Alignment Analysis (align, offline)")
+    expect(analyzeRes.stdout).toContain("Candidate Alignment Pairs")
+
+    const manifest = buildManifest({ rootDir: dir })
+    const analysis = await runBenchAnalysis({ rootDir: dir, manifest, mode: "align", offline: true })
+    expect(analysis.execution).toBe("offline")
+    expect(analysis.similarity.candidatePairs.length).toBeGreaterThan(0)
+  })
+})

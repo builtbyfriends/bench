@@ -18,6 +18,10 @@ const ROOT_HELP = [
     "  new         Scaffold a required component doc template (.mdx or .md) and optional CSF 4 story",
     "  check-docs  Validate required component docs (sections, placeholders, AI slop, story IDs)",
     "  audit       Scan app code for hardcoded hex colors and raw controls that bypass the design system",
+    "  graph       Inspect the resolved component dependency graph, layer inversions, smells, and repeated JSX motifs",
+    "  similar     Find near-duplicate blocks/components via WL-JSX, prop-shape, token, and optional --runtime ARIA/visual similarity",
+    "  palette     Print the ranked Primitives/Components building-block palette for composing new UI",
+    "  analyze     Run composition & block-alignment analysis (--align, --compose <spec>, --offline, --runtime)",
     "  eval        Run repeatable component discoverability evals via Vercel AI Gateway (deepseek)",
     "  manifest    Print or write the full component manifest JSON",
     "  render      Render a story in headless Chromium and save PNG/WebP/JPEG screenshot(s)",
@@ -66,6 +70,42 @@ const COMMAND_HELP = {
         "Examples:",
         "  bench audit --path src",
         "  bench audit --path apps/web/src --package seven-years --plain"
+    ].join("\n"),
+    graph: [
+        "Usage: bench graph [--plain] [--root <dir>]",
+        "",
+        "Builds the resolved component dependency graph: uses/usedBy edges, fan-in/fan-out, layer inversions, circular dependencies, orphan primitives, composition smells, and repeated JSX motifs.",
+        "",
+        "Examples:",
+        "  bench graph",
+        "  bench graph --plain"
+    ].join("\n"),
+    similar: [
+        "Usage: bench similar [--layer Primitives|Components|Blocks] [--min-score 0.45] [--limit 20] [--runtime] [--url <viewer-url>] [--plain] [--root <dir>]",
+        "",
+        "Detects near-duplicate components and blocks using Weisfeiler-Lehman JSX similarity, prop-shape similarity, token/slot overlap, and optional --runtime ARIA + visual dHash comparison.",
+        "",
+        "Examples:",
+        "  bench similar --plain",
+        "  bench similar --layer Blocks --runtime"
+    ].join("\n"),
+    palette: [
+        "Usage: bench palette [query] [--plain] [--root <dir>]",
+        "",
+        "Returns the ranked Primitives, Components, and precedent Blocks available for composing new UI, including exact import specifiers, required props, slots, and usage frequency.",
+        "",
+        "Examples:",
+        "  bench palette --plain",
+        '  bench palette "settings form action bar"'
+    ].join("\n"),
+    analyze: [
+        "Usage: bench analyze [--align | --compose <spec>] [--offline] [--runtime] [--model <id>] [--plain|--md] [--root <dir>]",
+        "",
+        "Runs deterministic graph/similarity/palette analysis and (when AI_GATEWAY_API_KEY is set and --offline is omitted) synthesizes optimal compositions and block-alignment proposals validated against the AST manifest.",
+        "",
+        "Examples:",
+        "  bench analyze --align --offline --md",
+        '  bench analyze --compose "Destructive project delete banner" --md'
     ].join("\n"),
     list: [
         "Usage: bench list [--filter <query>] [--tokens] [--plain|--md|--mdx] [--root <dir>]",
@@ -251,6 +291,8 @@ const BOOLEAN_FLAGS = new Set([
     "--force",
     "--allow-missing",
     "--offline",
+    "--runtime",
+    "--align",
     "--ab",
     "-h",
     "--help"
@@ -456,6 +498,8 @@ function handleAgentInit(rootDir, args) {
         "- `bench list --md` — component index; `bench search <keywords> --md` — find components by concept/prop; `bench show <Component> --md` — imports, composition tree, props, data attributes, and stories.",
         "- `bench verify --all` (or `--changed --responsive`) — run headless Chromium light/dark runtime, console, axe-core a11y, and overflow checks in one session.",
         "- `bench audit --path src` — flag hardcoded hex colors and raw native controls bypassing design system components.",
+        "- `bench graph --plain` / `bench similar --plain` / `bench palette --plain` — inspect the dependency graph, near-duplicate blocks, repeated JSX motifs, and available Primitives/Components.",
+        "- `bench analyze --align --offline --md` — run deterministic composition & block-alignment analysis.",
         "- `bench new <Component> --dir <dir> --format mdx` — scaffold a ui-sdk-format component doc with `<Playground />` at the top.",
         "- `bench check-docs` — validate component docs for required sections, `<Playground />` placement, unfilled placeholders, AI slop, and `<Story id />` references.",
         "- `bench docs --format mdx` — generate `llms.txt` and reference pages under `docs/`.",
@@ -1116,10 +1160,113 @@ async function handleAudit(ctx) {
         stderr: ""
     };
 }
+async function handleGraph(ctx) {
+    const [{ loadBenchConfig }, { buildManifest }, { buildCompositionGraph, formatCompositionGraphPlain }] = await Promise.all([
+        import("./config.js"),
+        import("./manifest.js"),
+        import("./composition-graph.js")
+    ]);
+    const config = await loadBenchConfig(ctx.rootDir);
+    const manifest = buildManifest({
+        rootDir: ctx.rootDir,
+        storyGlobs: config.stories,
+        tokensManifest: ctx.tokensManifest ?? config.tokensManifest,
+        compose: config.composed
+    });
+    const graph = buildCompositionGraph(ctx.rootDir, manifest);
+    if (hasFlag(ctx.argv, "--plain")) {
+        return { exitCode: 0, stdout: formatCompositionGraphPlain(graph), stderr: "" };
+    }
+    return okJson(graph);
+}
+async function handleSimilar(ctx) {
+    const [{ loadBenchConfig }, { buildManifest }, { findSimilarComponents, formatSimilarityPlain }] = await Promise.all([import("./config.js"), import("./manifest.js"), import("./similarity.js")]);
+    const config = await loadBenchConfig(ctx.rootDir);
+    const manifest = buildManifest({
+        rootDir: ctx.rootDir,
+        storyGlobs: config.stories,
+        tokensManifest: ctx.tokensManifest ?? config.tokensManifest,
+        compose: config.composed
+    });
+    const rawLayer = readFlag(ctx.argv, "layer");
+    const layer = rawLayer === "Tokens" ||
+        rawLayer === "Primitives" ||
+        rawLayer === "Components" ||
+        rawLayer === "Blocks" ||
+        rawLayer === "Examples"
+        ? rawLayer
+        : undefined;
+    const minScoreRaw = readFlag(ctx.argv, "min-score");
+    const minScore = minScoreRaw ? Number(minScoreRaw) : undefined;
+    const limitRaw = readFlag(ctx.argv, "limit");
+    const limit = limitRaw ? parsePositiveNumber(limitRaw, 20) : undefined;
+    const report = await findSimilarComponents({
+        rootDir: ctx.rootDir,
+        manifest,
+        layer,
+        minScore: minScore !== undefined && Number.isFinite(minScore) ? minScore : undefined,
+        limit,
+        runtime: hasFlag(ctx.argv, "--runtime"),
+        viewerUrl: readFlag(ctx.argv, "url")
+    });
+    if (hasFlag(ctx.argv, "--plain")) {
+        return { exitCode: 0, stdout: formatSimilarityPlain(report), stderr: "" };
+    }
+    return okJson(report);
+}
+async function handlePalette(ctx) {
+    const [{ loadBenchConfig }, { buildManifest }, { buildCompositionPalette, formatPalettePlain }] = await Promise.all([import("./config.js"), import("./manifest.js"), import("./similarity.js")]);
+    const config = await loadBenchConfig(ctx.rootDir);
+    const manifest = buildManifest({
+        rootDir: ctx.rootDir,
+        storyGlobs: config.stories,
+        tokensManifest: ctx.tokensManifest ?? config.tokensManifest,
+        compose: config.composed
+    });
+    const query = firstPositional(ctx.argv);
+    const palette = buildCompositionPalette({ rootDir: ctx.rootDir, manifest, query });
+    if (hasFlag(ctx.argv, "--plain")) {
+        return { exitCode: 0, stdout: formatPalettePlain(palette), stderr: "" };
+    }
+    return okJson(palette);
+}
+async function handleAnalyze(ctx) {
+    const [{ loadBenchConfig }, { buildManifest }, { formatAnalysisMarkdown, runBenchAnalysis }] = await Promise.all([import("./config.js"), import("./manifest.js"), import("./analyze.js")]);
+    const config = await loadBenchConfig(ctx.rootDir);
+    const manifest = buildManifest({
+        rootDir: ctx.rootDir,
+        storyGlobs: config.stories,
+        tokensManifest: ctx.tokensManifest ?? config.tokensManifest,
+        compose: config.composed
+    });
+    const composeSpec = readFlag(ctx.argv, "compose");
+    const mode = composeSpec ? "compose" : hasFlag(ctx.argv, "--align") ? "align" : "full";
+    const report = await runBenchAnalysis({
+        rootDir: ctx.rootDir,
+        manifest,
+        mode,
+        spec: composeSpec,
+        packageName: readFlag(ctx.argv, "package") ?? config.packageName,
+        apiRules: config.api,
+        runtime: hasFlag(ctx.argv, "--runtime"),
+        viewerUrl: readFlag(ctx.argv, "url"),
+        offline: hasFlag(ctx.argv, "--offline"),
+        model: readFlag(ctx.argv, "model"),
+        gatewayUrl: readFlag(ctx.argv, "gateway-url")
+    });
+    if (hasFlag(ctx.argv, "--plain", "--md")) {
+        return { exitCode: 0, stdout: formatAnalysisMarkdown(report), stderr: "" };
+    }
+    return okJson(report);
+}
 const COMMAND_HANDLERS = new Map([
     ["dev", handleDev],
     ["build", handleBuild],
     ["audit", handleAudit],
+    ["graph", handleGraph],
+    ["similar", handleSimilar],
+    ["palette", handlePalette],
+    ["analyze", handleAnalyze],
     ["agent-init", (ctx) => handleAgentInit(ctx.rootDir, ctx.argv)],
     ["new", handleNew],
     ["eval", handleEval],

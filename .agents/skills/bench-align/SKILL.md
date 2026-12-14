@@ -1,0 +1,58 @@
+---
+name: bench-align
+description: Scan a design system with Bench to recommend optimal compositions from existing Primitives/Components and align near-duplicate Blocks without over-abstracting.
+---
+
+# Bench Composition & Block Alignment Audit
+
+Use this skill whenever the user asks to:
+- Design the optimal composition for a new or existing component out of the design system's Primitives and Components.
+- Find near-duplicate Blocks or Components ("two blocks that look pretty much the same") and align or unify them.
+- Audit a design system for prop explosion, boolean-prop soup, repeated JSX motifs, or layer inversions.
+
+## Workflow
+
+### 1. Pull deterministic evidence first (zero guessing)
+Run Bench's deterministic analyzers via CLI or MCP before reading arbitrary files:
+
+```bash
+bench graph --plain
+bench similar --plain
+bench palette --plain
+```
+
+(Or call MCP tools `get_composition_graph`, `find_similar_components`, and `get_composition_palette`.)
+
+When visual layout drift may exist despite different JSX implementations (e.g. `<table>` vs CSS Grid), run:
+
+```bash
+bench similar --layer Blocks --runtime --plain
+```
+
+### 2. Inspect only the shortlisted top candidates
+- For the top 3–5 candidate pairs from `bench similar`, read their source files (`bench show <Name> --md`) and optionally render their canonical stories (`bench render <storyId> --theme light --crop component`) to confirm visual alignment.
+- Check `bench graph` for:
+  - **Layer inversions** (`Primitives/` importing `Components/` or `Blocks/`, or `Components/` importing `Blocks/`).
+  - **Repeated JSX motifs** (≥ 3-node subtrees repeated across components).
+  - **Composition smells**: `boolean-prop-soup` (≥ 3 custom booleans), `prop-bloat` (> 10 custom props), `slot-escape-hatch-sprawl` (≥ 2 `ReactNode`/`*ClassName`/`render*` props), `conditional-jsx-branching` (≥ 4 branches), and `raw-html-reimplementation`.
+
+### 3. Decide: Merge vs. Extract Shared Composition vs. Keep Separate
+Apply strict anti-over-abstraction rules before recommending any refactor:
+
+| Situation | Decision | Why |
+| --- | --- | --- |
+| Score ≥ 0.80, ≤ 3 differing props, same product intent | **`merge-or-unify`** | Eliminate duplicate maintenance cleanly without adding mode flags. |
+| High structural/token overlap, 3–4 differing props | **`extract-shared-composition`** | Extract a composable `Component/` with explicit `children` / compound parts, then compose both `Blocks/` on top of it. |
+| Similar layout but ≥ 5 diverging props or distinct domain jobs | **`keep-separate-with-shared-primitive`** | Merging would create boolean-flag soup (`isCompact`, `hideFooter`, `isInvoice`). Keep both blocks separate and share only the lower-level `Primitive/` or `Component/`. |
+| Pattern appears in < 3 places and is small/cohesive | **Leave inline (Rule of Three)** | Avoid premature abstraction. |
+
+### 4. Output a concrete, closed-world proposal
+For every recommendation, include:
+1. **Evidence**: exact similarity sub-scores (`wlJsx`, `props`, `styleTokens`, `aria`/`visual`), shared dependencies, and differing props.
+2. **Why NOT to merge** (divergence check): explicitly note what differs so the team doesn't accidentally couple unrelated domain concepts.
+3. **Target composition**: runnable TSX using **only** real exports and required props from `bench palette` (never invent components, sub-parts, or props; never add `className`/`style` escape hatches to public primitives).
+4. **Verification plan**: after applying any refactor, run:
+   ```bash
+   bench check-docs
+   bench verify --changed --responsive
+   ```

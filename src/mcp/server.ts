@@ -5,7 +5,9 @@ import type { CallToolResult } from "@modelcontextprotocol/server"
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio"
 import { z } from "zod"
 import { renderComponentDoc, renderLlmsIndex, renderSearchMarkdown, searchComponents } from "../agent-docs.ts"
+import { buildCompositionGraph, formatCompositionGraphPlain } from "../composition-graph.ts"
 import { checkProjectDocs } from "../doc-templates.ts"
+import { buildCompositionPalette, findSimilarComponents, formatPalettePlain, formatSimilarityPlain } from "../similarity.ts"
 import { startEphemeralViewerServer } from "../ephemeral-server.ts"
 import type { EphemeralViewerHandle } from "../ephemeral-server.ts"
 import { buildManifest, resolveStoryDiskPath } from "../manifest.ts"
@@ -265,6 +267,85 @@ function registerCatalogTools(server: McpServer, rootDir: string, scan: () => Co
       }
       return {
         content: [{ type: "text", text: JSON.stringify({ query, total: matches.length, matches }, null, 2) }]
+      }
+    }
+  )
+
+  server.registerTool(
+    "get_composition_graph",
+    {
+      title: "Inspect component composition graph",
+      description:
+        "Return resolved uses/usedBy edges, fan-in/fan-out, layer inversions, circular dependencies, orphan primitives, composition smells (boolean-prop soup, prop bloat, raw HTML reimplementation), and repeated JSX motifs.",
+      inputSchema: {
+        format: z.enum(["json", "plain"]).optional()
+      }
+    },
+    async ({ format }): Promise<CallToolResult> => {
+      const graph = buildCompositionGraph(rootDir, scan())
+      return {
+        content: [
+          {
+            type: "text",
+            text: format === "plain" ? formatCompositionGraphPlain(graph) : JSON.stringify(graph, null, 2)
+          }
+        ]
+      }
+    }
+  )
+
+  server.registerTool(
+    "find_similar_components",
+    {
+      title: "Find near-duplicate components and blocks",
+      description:
+        "Score pairwise similarity across components/blocks using Weisfeiler-Lehman JSX structure, prop shapes, and token/slot signatures to surface alignment, unification, and extraction opportunities.",
+      inputSchema: {
+        layer: z.enum(["Primitives", "Components", "Blocks"]).optional(),
+        minScore: z.number().min(0).max(1).optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+        format: z.enum(["json", "plain"]).optional()
+      }
+    },
+    async ({ layer, minScore, limit, format }): Promise<CallToolResult> => {
+      const report = await findSimilarComponents({
+        rootDir,
+        manifest: scan(),
+        layer,
+        minScore,
+        limit
+      })
+      return {
+        content: [
+          {
+            type: "text",
+            text: format === "plain" ? formatSimilarityPlain(report) : JSON.stringify(report, null, 2)
+          }
+        ]
+      }
+    }
+  )
+
+  server.registerTool(
+    "get_composition_palette",
+    {
+      title: "Get building-block palette for composition",
+      description:
+        "Return ranked Primitives, Components, and precedent Blocks with exact import specifiers, exported parts, required props, slot acceptance, and usage frequency so you can design optimal compositions.",
+      inputSchema: {
+        query: z.string().optional(),
+        format: z.enum(["json", "plain"]).optional()
+      }
+    },
+    async ({ query, format }): Promise<CallToolResult> => {
+      const palette = buildCompositionPalette({ rootDir, manifest: scan(), query })
+      return {
+        content: [
+          {
+            type: "text",
+            text: format === "plain" ? formatPalettePlain(palette) : JSON.stringify(palette, null, 2)
+          }
+        ]
       }
     }
   )

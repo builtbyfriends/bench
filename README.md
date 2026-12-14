@@ -82,6 +82,10 @@ export default defineConfig({
 | `bench changed` | List stories transitively affected by git changes |
 | `bench diff` | Show added/removed components, stories, and prop changes vs git base |
 | `bench docs` / `bench check-docs` | Generate and validate component Markdown/MDX documentation |
+| `bench graph` | Inspect resolved `uses`/`usedBy` graph, layer inversions, composition smells, and repeated JSX motifs |
+| `bench similar` | Detect near-duplicate blocks/components via WL-JSX, prop-shape, token, and optional `--runtime` ARIA/visual similarity |
+| `bench palette` | Print the ranked Primitives/Components palette for composing new UI |
+| `bench analyze` | Run composition & block-alignment analysis (`--align`, `--compose <spec>`, `--offline`, `--runtime`) |
 | `bench mcp` | Start the stdio MCP server |
 
 ## Composing Upstream Packages
