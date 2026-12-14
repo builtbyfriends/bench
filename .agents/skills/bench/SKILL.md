@@ -18,16 +18,29 @@ Bench is an agent-first component workbench and CLI. All CLI commands default to
 
 After editing any component or story:
 
-1. Verify all git-affected stories in light & dark mode + mobile/desktop overflow:
-   `bench verify --changed --responsive`
+1. Verify all stories (or only git-affected stories) in light & dark mode + mobile/desktop overflow:
+   `bench verify --all` or `bench verify --changed --responsive`
 2. Verify a single story directly:
    `bench verify <story-id> --responsive`
-3. Validate required component docs:
+3. Validate required component docs and story `meta.args`:
    `bench check-docs`
-4. Audit app code for hardcoded hex colors or raw native controls bypassing the design system:
+4. Audit app code (and opt-in `api` rules from `bench.config.ts`):
    `bench audit --path src`
 
 Repeat until every command exits `0`.
+
+## Agent-First Component API Design
+
+When authoring or refactoring design system components, balance explicitness against call-site bloat:
+
+- **Make semantic choices without a neutral default required** — e.g. `level` on `<Heading>`, `tone` on `<Alert>`/`<Banner>`, or `format` on a date/currency primitive. Keep genuine defaults optional (like `variant="secondary"` on `<Button>` when 80% of call sites use it).
+- **Encode coupled obligations with discriminated unions** — when one prop creates a mandatory obligation, enforce it in the type instead of forcing every caller to pass `null`:
+  - Destructive actions (`variant: "destructive"`) requiring a confirmation copy or handler.
+  - Responsive auto-fit grids (`columns: "auto-fit"`) requiring `minItemWidth`.
+  - Empty-state actions (`onAdd`) requiring an accessible `itemLabel`.
+- **Keep sparse, additive modifiers optional — and prune unused props** — modifiers like `disabled?`, `loading?`, `error?`, or `description?` stay optional so call sites stay scannable and agents don't rubber-stamp `false`/`null` boilerplate. Delete props without a real product use case.
+- **Populate `meta.args` or default story `args` for every required prop** — Bench's live `<Playground />` mounts `createElement(meta.component, { ...meta.args, ...firstStory.args })`, and `bench check-docs` flags required props missing from story args (`MISSING_STORY_ARGS`).
+- **Opt-in strict API rules in `bench.config.ts`** — for closed-world token systems, configure `api: { requireProps: ["tone", "level"], forbidProps: ["className", "style"] }` and enforce them with `bench audit`.
 
 ## Running the Viewer
 

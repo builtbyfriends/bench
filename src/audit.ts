@@ -1,8 +1,13 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { extname, join, relative, resolve } from "node:path"
+import type { BenchApiRules } from "./config.ts"
 import type { ComponentManifest } from "./manifest.ts"
 
-export type AuditRuleId = "hardcoded-hex-color" | "raw-native-control"
+export type AuditRuleId =
+  | "hardcoded-hex-color"
+  | "raw-native-control"
+  | "optional-required-prop"
+  | "forbidden-prop"
 
 export type AuditIssue = {
   file: string
@@ -65,6 +70,7 @@ export function auditDesignSystemUsage(options: {
   manifest: ComponentManifest
   paths?: ReadonlyArray<string> | undefined
   packageName?: string | undefined
+  api?: BenchApiRules | undefined
 }): AuditReport {
   const absRoot = resolve(options.rootDir)
   const scanRoots =
@@ -119,6 +125,34 @@ export function auditDesignSystemUsage(options: {
               suggestion: `Use ${matches.join(" or ")}${pkgLabel} instead of raw <${entry.tag}>.`
             })
           }
+        }
+      }
+    }
+  }
+
+  if (options.api) {
+    const requireProps = new Set(options.api.requireProps ?? [])
+    const forbidProps = new Set(options.api.forbidProps ?? [])
+    for (const component of options.manifest.components) {
+      const targetFile = component.componentFile ?? component.storyFile
+      for (const prop of component.props) {
+        if (requireProps.has(prop.name) && !prop.required) {
+          issues.push({
+            file: targetFile,
+            line: 1,
+            rule: "optional-required-prop",
+            snippet: `${component.name}.${prop.name}?: ${prop.type}`,
+            suggestion: `Make \`${prop.name}\` required on \`${component.name}\` (configured via bench.config.ts api.requireProps).`
+          })
+        }
+        if (forbidProps.has(prop.name)) {
+          issues.push({
+            file: targetFile,
+            line: 1,
+            rule: "forbidden-prop",
+            snippet: `${component.name}.${prop.name}${prop.required ? "" : "?"}: ${prop.type}`,
+            suggestion: `Remove \`${prop.name}\` from \`${component.name}\` (configured via bench.config.ts api.forbidProps).`
+          })
         }
       }
     }

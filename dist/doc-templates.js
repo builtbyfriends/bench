@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { compileSync, createProcessor } from "@mdx-js/mdx";
+import { parseSync } from "oxc-parser";
 import { mdxCheckOptions } from "./mdx-check-options.js";
 import { MDX_DOC_SECTIONS } from "./doc-sections.js";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
@@ -437,6 +438,129 @@ export function resolveDocForComponent(rootDir, component, docsDir = "docs") {
     }
     return undefined;
 }
+function unwrapExpr(expr) {
+    if (!expr) {
+        return null;
+    }
+    if (expr.type === "ParenthesizedExpression" ||
+        expr.type === "TSAsExpression" ||
+        expr.type === "TSSatisfiesExpression") {
+        return unwrapExpr(expr.expression);
+    }
+    return expr;
+}
+function getObjProp(obj, name) {
+    for (const prop of obj.properties) {
+        if (prop.type !== "Property") {
+            continue;
+        }
+        const key = prop.key.type === "Identifier"
+            ? prop.key.name
+            : prop.key.type === "Literal" && typeof prop.key.value === "string"
+                ? prop.key.value
+                : undefined;
+        if (key === name) {
+            return prop.value;
+        }
+    }
+    return undefined;
+}
+function collectObjectKeys(expr, out) {
+    const unwrapped = unwrapExpr(expr);
+    if (unwrapped?.type !== "ObjectExpression") {
+        return;
+    }
+    for (const prop of unwrapped.properties) {
+        if (prop.type !== "Property") {
+            continue;
+        }
+        if (prop.key.type === "Identifier") {
+            out.add(prop.key.name);
+        }
+        else if (prop.key.type === "Literal" && typeof prop.key.value === "string") {
+            out.add(prop.key.value);
+        }
+    }
+}
+function extractStoryArgsObject(expr) {
+    const unwrapped = unwrapExpr(expr);
+    if (!unwrapped) {
+        return null;
+    }
+    if (unwrapped.type === "ObjectExpression") {
+        return unwrapped;
+    }
+    if (unwrapped.type === "CallExpression") {
+        const first = unwrapped.arguments[0];
+        if (first && first.type !== "SpreadElement") {
+            const arg = unwrapExpr(first);
+            if (arg?.type === "ObjectExpression") {
+                return arg;
+            }
+        }
+    }
+    return null;
+}
+function checkRequiredStoryArgs(rootDir, component, issues) {
+    const requiredProps = component.props.filter((prop) => prop.required).map((prop) => prop.name);
+    if (requiredProps.length === 0) {
+        return;
+    }
+    const absStoryFile = resolve(rootDir, component.storyFile);
+    if (!existsSync(absStoryFile)) {
+        return;
+    }
+    const source = readFileSync(absStoryFile, "utf8");
+    const parsed = parseSync(absStoryFile, source);
+    let metaObj = null;
+    const storyObjs = [];
+    for (const stmt of parsed.program.body) {
+        if (stmt.type === "VariableDeclaration") {
+            for (const decl of stmt.declarations) {
+                if (decl.id.type === "Identifier" && decl.id.name === "meta") {
+                    metaObj = extractStoryArgsObject(decl.init);
+                }
+            }
+        }
+        else if (stmt.type === "ExportDefaultDeclaration" && stmt.declaration.type !== "FunctionDeclaration" && stmt.declaration.type !== "ClassDeclaration" && stmt.declaration.type !== "TSInterfaceDeclaration") {
+            const candidate = extractStoryArgsObject(stmt.declaration);
+            if (candidate) {
+                metaObj = candidate;
+            }
+        }
+        else if (stmt.type === "ExportNamedDeclaration" && stmt.declaration?.type === "VariableDeclaration") {
+            for (const decl of stmt.declaration.declarations) {
+                if (decl.id.type === "Identifier") {
+                    const obj = extractStoryArgsObject(decl.init);
+                    if (obj) {
+                        storyObjs.push({ name: decl.id.name, obj });
+                    }
+                }
+            }
+        }
+    }
+    if (!metaObj || !getObjProp(metaObj, "component")) {
+        return;
+    }
+    const defaultStory = storyObjs.find((entry) => /^(?:default|overview)$/i.test(entry.name)) ?? storyObjs[0];
+    if (defaultStory && getObjProp(defaultStory.obj, "render")) {
+        return;
+    }
+    const suppliedArgs = new Set();
+    collectObjectKeys(getObjProp(metaObj, "args"), suppliedArgs);
+    if (defaultStory) {
+        collectObjectKeys(getObjProp(defaultStory.obj, "args"), suppliedArgs);
+    }
+    const missing = requiredProps.filter((name) => !suppliedArgs.has(name));
+    if (missing.length > 0) {
+        issues.push({
+            file: component.storyFile,
+            code: "MISSING_STORY_ARGS",
+            message: `Component \`${component.name}\` has required prop(s) missing from \`meta.args\` / default story \`args\`: ${missing.map((n) => `\`${n}\``).join(", ")}.`,
+            fix: `Add realistic values for ${missing.map((n) => `\`${n}\``).join(", ")} in \`meta.args\` or the default story's \`args\` in \`${component.storyFile}\` so Bench's <Playground /> mounts a valid component.`
+        });
+    }
+}
 export function checkProjectDocs(rootDir, manifest, options = {}) {
     const docsDir = options.docsDir ?? "docs";
     const allowMissing = options.allowMissing ?? false;
@@ -445,6 +569,9 @@ export function checkProjectDocs(rootDir, manifest, options = {}) {
     let checkedDocs = 0;
     let failedDocs = 0;
     for (const component of manifest.components) {
+        const storyArgIssues = [];
+        checkRequiredStoryArgs(rootDir, component, storyArgIssues);
+        issues.push(...storyArgIssues);
         const docAbs = resolveDocForComponent(rootDir, component, docsDir);
         if (!docAbs) {
             if (!allowMissing) {
@@ -461,7 +588,7 @@ export function checkProjectDocs(rootDir, manifest, options = {}) {
         checkedDocs += 1;
         const relPath = relative(rootDir, docAbs).replaceAll("\\", "/");
         const result = validateComponentDoc(relPath, readFileSync(docAbs, "utf8"), knownStoryIds, component.stories.map((story) => story.id));
-        if (!result.ok) {
+        if (!result.ok || storyArgIssues.length > 0) {
             failedDocs += 1;
             issues.push(...result.issues);
         }

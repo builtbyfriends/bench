@@ -1,5 +1,6 @@
+import type { BenchApiRules } from "./config.ts";
 import type { ComponentManifest } from "./manifest.ts";
-export type AuditRuleId = "hardcoded-hex-color" | "raw-native-control";
+export type AuditRuleId = "hardcoded-hex-color" | "raw-native-control" | "optional-required-prop" | "forbidden-prop";
 export type AuditIssue = {
     file: string;
     line: number;
@@ -18,6 +19,7 @@ export declare function auditDesignSystemUsage(options: {
     manifest: ComponentManifest;
     paths?: ReadonlyArray<string> | undefined;
     packageName?: string | undefined;
+    api?: BenchApiRules | undefined;
 }): AuditReport;
 export declare function renderAuditPlain(report: AuditReport): string;
 //# sourceMappingURL=audit.d.ts.map

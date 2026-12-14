@@ -1272,7 +1272,8 @@ async function handleAudit(ctx: CommandContext): Promise<CliResult> {
     rootDir: ctx.rootDir,
     manifest,
     paths,
-    packageName: readFlag(ctx.argv, "package") ?? config.packageName
+    packageName: readFlag(ctx.argv, "package") ?? config.packageName,
+    api: config.api
   })
   if (hasFlag(ctx.argv, "--plain")) {
     return {

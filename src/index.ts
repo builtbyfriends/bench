@@ -1,6 +1,6 @@
-import type { BenchConfig, ResolvedBenchConfig } from "./config.ts"
+import type { BenchApiRules, BenchConfig, ResolvedBenchConfig } from "./config.ts"
 
-export type { BenchConfig, ResolvedBenchConfig }
+export type { BenchApiRules, BenchConfig, ResolvedBenchConfig }
 
 export function defineConfig(config: BenchConfig): BenchConfig {
   return config

@@ -60,6 +60,26 @@ function parseBenchConfig(raw, configFile) {
             throw new Error(`Invalid Bench config in ${configFile}: auditPaths must be string[]`);
         out.auditPaths = obj.auditPaths;
     }
+    if (obj.api !== undefined) {
+        if (typeof obj.api !== "object" || obj.api === null || Array.isArray(obj.api)) {
+            throw new Error(`Invalid Bench config in ${configFile}: api must be an object`);
+        }
+        const rawApi = obj.api;
+        const api = {};
+        if (rawApi.requireProps !== undefined) {
+            if (!isStringArray(rawApi.requireProps)) {
+                throw new Error(`Invalid Bench config in ${configFile}: api.requireProps must be string[]`);
+            }
+            api.requireProps = rawApi.requireProps;
+        }
+        if (rawApi.forbidProps !== undefined) {
+            if (!isStringArray(rawApi.forbidProps)) {
+                throw new Error(`Invalid Bench config in ${configFile}: api.forbidProps must be string[]`);
+            }
+            api.forbidProps = rawApi.forbidProps;
+        }
+        out.api = api;
+    }
     return out;
 }
 const CONFIG_CANDIDATES = [
@@ -140,7 +160,8 @@ export async function loadBenchConfig(rootDir) {
         defaultLayout: rawConfig.defaultLayout,
         tokensManifest: rawConfig.tokensManifest,
         port: rawConfig.port ?? 6062,
-        auditPaths: rawConfig.auditPaths
+        auditPaths: rawConfig.auditPaths,
+        api: rawConfig.api
     };
 }
 //# sourceMappingURL=config.js.map

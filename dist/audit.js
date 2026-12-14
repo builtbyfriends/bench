@@ -88,6 +88,33 @@ export function auditDesignSystemUsage(options) {
             }
         }
     }
+    if (options.api) {
+        const requireProps = new Set(options.api.requireProps ?? []);
+        const forbidProps = new Set(options.api.forbidProps ?? []);
+        for (const component of options.manifest.components) {
+            const targetFile = component.componentFile ?? component.storyFile;
+            for (const prop of component.props) {
+                if (requireProps.has(prop.name) && !prop.required) {
+                    issues.push({
+                        file: targetFile,
+                        line: 1,
+                        rule: "optional-required-prop",
+                        snippet: `${component.name}.${prop.name}?: ${prop.type}`,
+                        suggestion: `Make \`${prop.name}\` required on \`${component.name}\` (configured via bench.config.ts api.requireProps).`
+                    });
+                }
+                if (forbidProps.has(prop.name)) {
+                    issues.push({
+                        file: targetFile,
+                        line: 1,
+                        rule: "forbidden-prop",
+                        snippet: `${component.name}.${prop.name}${prop.required ? "" : "?"}: ${prop.type}`,
+                        suggestion: `Remove \`${prop.name}\` from \`${component.name}\` (configured via bench.config.ts api.forbidProps).`
+                    });
+                }
+            }
+        }
+    }
     return {
         rootDir: absRoot,
         filesScanned: files.length,

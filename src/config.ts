@@ -3,6 +3,11 @@ import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { StoryLayout } from "./csf.ts"
 
+export type BenchApiRules = {
+  requireProps?: ReadonlyArray<string> | undefined
+  forbidProps?: ReadonlyArray<string> | undefined
+}
+
 export type BenchConfig = {
   title?: string | undefined
   packageName?: string | undefined
@@ -12,6 +17,7 @@ export type BenchConfig = {
   setup?: string | undefined
   port?: number | undefined
   auditPaths?: ReadonlyArray<string> | undefined
+  api?: BenchApiRules | undefined
 }
 
 export type ResolvedBenchConfig = {
@@ -25,6 +31,7 @@ export type ResolvedBenchConfig = {
   tokensManifest?: string | undefined
   port: number
   auditPaths?: ReadonlyArray<string> | undefined
+  api?: BenchApiRules | undefined
 }
 
 function isStringArray(value: unknown): value is ReadonlyArray<string> {
@@ -72,6 +79,26 @@ function parseBenchConfig(raw: unknown, configFile: string): BenchConfig {
   if (obj.auditPaths !== undefined) {
     if (!isStringArray(obj.auditPaths)) throw new Error(`Invalid Bench config in ${configFile}: auditPaths must be string[]`)
     out.auditPaths = obj.auditPaths
+  }
+  if (obj.api !== undefined) {
+    if (typeof obj.api !== "object" || obj.api === null || Array.isArray(obj.api)) {
+      throw new Error(`Invalid Bench config in ${configFile}: api must be an object`)
+    }
+    const rawApi = obj.api as Record<string, unknown>
+    const api: BenchApiRules = {}
+    if (rawApi.requireProps !== undefined) {
+      if (!isStringArray(rawApi.requireProps)) {
+        throw new Error(`Invalid Bench config in ${configFile}: api.requireProps must be string[]`)
+      }
+      api.requireProps = rawApi.requireProps
+    }
+    if (rawApi.forbidProps !== undefined) {
+      if (!isStringArray(rawApi.forbidProps)) {
+        throw new Error(`Invalid Bench config in ${configFile}: api.forbidProps must be string[]`)
+      }
+      api.forbidProps = rawApi.forbidProps
+    }
+    out.api = api
   }
   return out
 }
@@ -164,6 +191,7 @@ export async function loadBenchConfig(rootDir: string): Promise<ResolvedBenchCon
     defaultLayout: rawConfig.defaultLayout,
     tokensManifest: rawConfig.tokensManifest,
     port: rawConfig.port ?? 6062,
-    auditPaths: rawConfig.auditPaths
+    auditPaths: rawConfig.auditPaths,
+    api: rawConfig.api
   }
 }
