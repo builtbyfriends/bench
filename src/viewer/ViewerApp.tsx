@@ -365,9 +365,10 @@ function targetKey(target: DocTarget): string {
 
 const LAYER_ORDER = new Map<string, number>([
   ["Tokens", 0],
-  ["Components", 1],
-  ["Blocks", 2],
-  ["Examples", 3]
+  ["Primitives", 1],
+  ["Components", 2],
+  ["Blocks", 3],
+  ["Examples", 4]
 ])
 
 function layerRank(category: string): number {

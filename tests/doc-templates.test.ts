@@ -116,9 +116,11 @@ describe("validateComponentDoc for MDX (ui-sdk format + top Playground)", () => 
     expect(codes(doc(tree))).toEqual(["REPEATS_PAGE"])
   })
 
-  it("enforces the Tokens / Components / Blocks (+ optional Examples) design split on frontmatter titles", () => {
+  it("enforces the Tokens / Primitives / Components / Blocks (+ optional Examples) design split on frontmatter titles", () => {
     const invalid = doc(good).replace('title: "Components/Button"', 'title: "Overlays/Button"')
     expect(codes(invalid)).toEqual(["INVALID_CATEGORY"])
+    const validPrimitive = doc(good).replace('title: "Components/Button"', 'title: "Primitives/Button"')
+    expect(codes(validPrimitive)).toEqual([])
     const validBlock = doc(good).replace('title: "Components/Button"', 'title: "Blocks/Action Bar"')
     expect(codes(validBlock)).toEqual([])
     const validExample = doc(good).replace('title: "Components/Button"', 'title: "Examples/Settings Page"')

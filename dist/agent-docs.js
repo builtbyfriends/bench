@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseSync } from "oxc-parser";
 import { z } from "zod";
+import { BENCH_LAYERS, BENCH_LAYER_DESCRIPTIONS } from "./doc-sections.js";
 import { extractComponentProps, slugify } from "./manifest.js";
 const packageJsonSchema = z.object({
     name: z.string().min(1).optional(),
@@ -367,7 +368,12 @@ export function renderLlmsIndex(rootDir, manifest, format = "md") {
         `- \`bench show <Component> --${ext}\` — Print a single component page (imports, composition, props, data attributes, stories).`,
         "- `bench check-docs` — Validate required component docs and block placeholder/slop text.",
         "- `bench render <storyId> --theme both` — Capture 2x screenshots in light and dark mode.",
-        "- `bench verify <storyId>` — Check runtime errors, layout overflow, and axe-core accessibility.",
+        "- `bench verify --all` — Check runtime errors, empty renders, layout overflow, and axe-core accessibility across all stories.",
+        "",
+        "## Layers",
+        "",
+        ...BENCH_LAYERS.map((layer) => `- **${layer}/** — ${BENCH_LAYER_DESCRIPTIONS[layer]}`),
+        "- Data-fetching features belong in the application, not in Bench.",
         "",
         "## Components",
         ""

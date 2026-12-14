@@ -216,9 +216,10 @@ function targetKey(target) {
 }
 const LAYER_ORDER = new Map([
     ["Tokens", 0],
-    ["Components", 1],
-    ["Blocks", 2],
-    ["Examples", 3]
+    ["Primitives", 1],
+    ["Components", 2],
+    ["Blocks", 3],
+    ["Examples", 4]
 ]);
 function layerRank(category) {
     const top = category.split(" / ")[0]?.trim() ?? category;

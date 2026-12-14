@@ -33,12 +33,13 @@ Repeat until every command exits `0`.
 
 Every story and doc title must belong to one of these canonical layers (ordered identically in the sidebar):
 
-- `Tokens/<Name>` — semantic color, spacing, radius, size, and typography tokens
-- `Components/<Name>` — atomic, reusable UI primitives (e.g. `Button`, `Spinner`, `Dialog`)
-- `Blocks/<Name>` — composed multi-component patterns (e.g. `Action Bar`, `Composer`, `Comment`)
-- `Examples/<Name>` *(optional)* — broader multi-block / screen implementations; does not export reusable components and does not require a component `.mdx` doc
+- `Tokens/<Name>` — semantic design tokens (color, spacing, radius, size, typography)
+- `Primitives/<Name>` — styled HTML elements (e.g. `Button`, `Input`, `Spinner`, `Surface`, `Text`)
+- `Components/<Name>` — undoubtedly reusable compositions of primitives (e.g. `Dialog`, `Select`, `DataTable`)
+- `Blocks/<Name>` — pseudo-reusable, usually domain-specific compositions of components and primitives (e.g. `Action Bar`, `Composer`, `Comment`)
+- `Examples/<Name>` *(optional)* — puts previous layers together in situ for reference; does not export reusable components and does not require a component `.mdx` doc
 
-`bench check-docs` and `bench new` reject non-canonical top-level categories (`INVALID_CATEGORY`).
+Data-fetching features belong in the application, not in Bench. `bench check-docs` and `bench new` reject non-canonical top-level categories (`INVALID_CATEGORY`).
 
 ## Agent-First Component API Design
 

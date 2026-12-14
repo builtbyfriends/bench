@@ -130,9 +130,16 @@ const COMMAND_HELP = {
     "",
     "Scaffolds a ui-sdk-format component doc template (<Playground />, Installation, Composition, Usage, Styling, Data Attributes, API Reference, Accessibility) with TODO markers enforced by `bench check-docs`.",
     "",
+    "Canonical layers (--title prefix):",
+    "  Tokens/      Semantic design tokens (color, spacing, radius, size, typography)",
+    "  Primitives/  Styled HTML elements (e.g. Spinner, Surface, Text, Input)",
+    "  Components/  Undoubtedly reusable compositions of primitives (e.g. Button, Dialog)",
+    "  Blocks/      Pseudo-reusable, domain-specific compositions (e.g. Action Bar, Composer)",
+    "  Examples/    Optional in-situ reference views (no exported component or .mdx doc required)",
+    "",
     "Examples:",
     "  bench new Button --dir src/components --with-story",
-    "  bench new Dialog --title Overlays/Dialog --format mdx"
+    "  bench new ActionBar --title \"Blocks/Action Bar\" --format mdx"
   ].join("\n"),
   "check-docs": [
     "Usage: bench check-docs [--docs-dir docs] [--allow-missing] [--plain] [--root <dir>]",
@@ -518,6 +525,7 @@ function handleAgentInit(rootDir: string, args: ReadonlyArray<string>): CliResul
     startMarker,
     "## Bench CLI",
     "Use `bench` (via `bun run bench` or `bunx bench`) to inspect, verify, and document components without starting a dev server:",
+    "- **Layers**: `Tokens/` (design tokens) → `Primitives/` (styled HTML elements) → `Components/` (reusable compositions of primitives) → `Blocks/` (domain-specific compositions) → `Examples/` (optional in-situ reference views; no exported component or `.mdx` required). Data-fetching features belong in the app, not Bench.",
     "- `bench list --md` — component index; `bench search <keywords> --md` — find components by concept/prop; `bench show <Component> --md` — imports, composition tree, props, data attributes, and stories.",
     "- `bench verify --all` (or `--changed --responsive`) — run headless Chromium light/dark runtime, console, axe-core a11y, and overflow checks in one session.",
     "- `bench audit --path src` — flag hardcoded hex colors and raw native controls bypassing design system components.",

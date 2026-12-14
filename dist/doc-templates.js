@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { compileSync, createProcessor } from "@mdx-js/mdx";
 import { parseSync } from "oxc-parser";
 import { mdxCheckOptions } from "./mdx-check-options.js";
-import { BENCH_LAYERS, MDX_DOC_SECTIONS } from "./doc-sections.js";
+import { BENCH_LAYERS, BENCH_LAYER_GUIDE, MDX_DOC_SECTIONS } from "./doc-sections.js";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { extractComponentSurface } from "./agent-docs.js";
 import { buildManifest, slugify } from "./manifest.js";
@@ -95,7 +95,7 @@ export function scaffoldComponentDocs(rootDir, options) {
     mkdirSync(targetDir, { recursive: true });
     const title = options.title ?? existing?.title ?? `Components/${options.name}`;
     if (!isValidLayerTitle(title)) {
-        throw new Error(`Invalid title "${title}". Bench enforces the Tokens / Components / Blocks (+ optional Examples) split (use "Tokens/...", "Components/...", "Blocks/", or "Examples/...").`);
+        throw new Error(`Invalid title "${title}". Choose one of Bench's canonical layers: ${BENCH_LAYER_GUIDE}`);
     }
     const docPath = join(targetDir, `${options.name}.${ext}`);
     writeFileGuarded(rootDir, docPath, renderComponentDocTemplate({
@@ -187,7 +187,7 @@ function checkFrontmatter(file, content, issues) {
             file,
             code: "MISSING_FRONTMATTER",
             message: "MDX YAML frontmatter is missing required `title` and/or `component` keys.",
-            fix: 'Add both `title: "<Tokens|Components|Blocks|Examples>/<Name>"` and `component: "<ComponentName>"` inside the opening `---` frontmatter block.'
+            fix: 'Add both `title: "<Tokens|Primitives|Components|Blocks|Examples>/<Name>"` and `component: "<ComponentName>"` inside the opening `---` frontmatter block.'
         });
         return;
     }
@@ -198,8 +198,8 @@ function checkFrontmatter(file, content, issues) {
         issues.push({
             file,
             code: "INVALID_CATEGORY",
-            message: `Frontmatter title "${rawTitle}" uses category "${top}". Bench enforces the Tokens / Components / Blocks (+ optional Examples) design split.`,
-            fix: `Change frontmatter \`title\` to start with "Tokens/", "Components/", "Blocks/", or "Examples/".`
+            message: `Frontmatter title "${rawTitle}" uses category "${top}". Bench enforces the Tokens / Primitives / Components / Blocks (+ optional Examples) design split.`,
+            fix: `Change frontmatter \`title\` to start with a canonical layer: ${BENCH_LAYER_GUIDE}`
         });
     }
 }
@@ -596,8 +596,8 @@ export function checkProjectDocs(rootDir, manifest, options = {}) {
             storyIssues.push({
                 file: component.storyFile,
                 code: "INVALID_CATEGORY",
-                message: `Story title "${component.title}" uses category "${top}". Bench enforces the Tokens / Components / Blocks (+ optional Examples) design split.`,
-                fix: `Change the story \`title\` in \`${component.storyFile}\` to start with "Tokens/", "Components/", "Blocks/", or "Examples/".`
+                message: `Story title "${component.title}" uses category "${top}". Bench enforces the Tokens / Primitives / Components / Blocks (+ optional Examples) design split.`,
+                fix: `Change the story \`title\` in \`${component.storyFile}\` to start with a canonical layer: ${BENCH_LAYER_GUIDE}`
             });
         }
         if (!isExample) {

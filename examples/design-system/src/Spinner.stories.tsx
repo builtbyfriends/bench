@@ -4,7 +4,7 @@ import { Spinner } from "./Spinner.tsx"
 const preview = definePreview({})
 
 const meta = preview.meta({
-  title: "Components/Spinner",
+  title: "Primitives/Spinner",
   component: Spinner
 })
 
