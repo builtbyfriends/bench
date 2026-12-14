@@ -95,7 +95,7 @@ export function scaffoldComponentDocs(rootDir, options) {
     mkdirSync(targetDir, { recursive: true });
     const title = options.title ?? existing?.title ?? `Components/${options.name}`;
     if (!isValidLayerTitle(title)) {
-        throw new Error(`Invalid title "${title}". Bench enforces the Tokens / Components / Blocks split (use "Tokens/...", "Components/...", or "Blocks/...").`);
+        throw new Error(`Invalid title "${title}". Bench enforces the Tokens / Components / Blocks (+ optional Examples) split (use "Tokens/...", "Components/...", "Blocks/", or "Examples/...").`);
     }
     const docPath = join(targetDir, `${options.name}.${ext}`);
     writeFileGuarded(rootDir, docPath, renderComponentDocTemplate({
@@ -187,7 +187,7 @@ function checkFrontmatter(file, content, issues) {
             file,
             code: "MISSING_FRONTMATTER",
             message: "MDX YAML frontmatter is missing required `title` and/or `component` keys.",
-            fix: 'Add both `title: "<Tokens|Components|Blocks>/<Name>"` and `component: "<ComponentName>"` inside the opening `---` frontmatter block.'
+            fix: 'Add both `title: "<Tokens|Components|Blocks|Examples>/<Name>"` and `component: "<ComponentName>"` inside the opening `---` frontmatter block.'
         });
         return;
     }
@@ -198,8 +198,8 @@ function checkFrontmatter(file, content, issues) {
         issues.push({
             file,
             code: "INVALID_CATEGORY",
-            message: `Frontmatter title "${rawTitle}" uses category "${top}". Bench enforces the Tokens / Components / Blocks design split.`,
-            fix: `Change frontmatter \`title\` to start with "Tokens/", "Components/", or "Blocks/".`
+            message: `Frontmatter title "${rawTitle}" uses category "${top}". Bench enforces the Tokens / Components / Blocks (+ optional Examples) design split.`,
+            fix: `Change frontmatter \`title\` to start with "Tokens/", "Components/", "Blocks/", or "Examples/".`
         });
     }
 }
@@ -589,21 +589,24 @@ export function checkProjectDocs(rootDir, manifest, options = {}) {
     let checkedDocs = 0;
     let failedDocs = 0;
     for (const component of manifest.components) {
+        const isExample = component.title.split("/")[0]?.trim() === "Examples";
         const storyIssues = [];
         if (!isValidLayerTitle(component.title)) {
             const top = component.title.split("/")[0]?.trim() || component.title;
             storyIssues.push({
                 file: component.storyFile,
                 code: "INVALID_CATEGORY",
-                message: `Story title "${component.title}" uses category "${top}". Bench enforces the Tokens / Components / Blocks design split.`,
-                fix: `Change the story \`title\` in \`${component.storyFile}\` to start with "Tokens/", "Components/", or "Blocks/".`
+                message: `Story title "${component.title}" uses category "${top}". Bench enforces the Tokens / Components / Blocks (+ optional Examples) design split.`,
+                fix: `Change the story \`title\` in \`${component.storyFile}\` to start with "Tokens/", "Components/", "Blocks/", or "Examples/".`
             });
         }
-        checkRequiredStoryArgs(rootDir, component, storyIssues);
+        if (!isExample) {
+            checkRequiredStoryArgs(rootDir, component, storyIssues);
+        }
         issues.push(...storyIssues);
         const docAbs = resolveDocForComponent(rootDir, component, docsDir);
         if (!docAbs) {
-            if (!allowMissing) {
+            if (!allowMissing && !isExample) {
                 failedDocs += 1;
                 issues.push({
                     file: component.storyFile,

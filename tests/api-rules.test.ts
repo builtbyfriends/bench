@@ -90,4 +90,23 @@ export const Default = { args: { children: "Title" } }
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it("allows optional Examples/ stories without requiring a component .mdx doc", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bench-examples-layer-"))
+    try {
+      writeFileSync(
+        join(dir, "SettingsPage.stories.tsx"),
+        `export default { title: "Examples/Settings Page" }
+export const Default = { render: () => null }
+`,
+        "utf8"
+      )
+      const manifest = buildManifest({ rootDir: dir })
+      const report = checkProjectDocs(dir, manifest)
+      expect(report.ok).toBe(true)
+      expect(report.issues).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

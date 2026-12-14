@@ -1,5 +1,5 @@
-/** Canonical design-system layers enforced by Bench, in display order. */
-export const BENCH_LAYERS = ["Tokens", "Components", "Blocks"] as const
+/** Canonical design-system layers enforced by Bench, in display order (`Examples` is optional). */
+export const BENCH_LAYERS = ["Tokens", "Components", "Blocks", "Examples"] as const
 
 export type BenchLayer = (typeof BENCH_LAYERS)[number]
 
