@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
-  "description": "Agent-first CSF 4 component workbench, zero-config CLI, Vite plugin, WebMCP viewer, and MCP server.",
+  "description": "Agent-first CSF 4 component workbench, Rails CLI, native Bun dev/HMR server, WebMCP viewer, and MCP server.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -16,10 +16,6 @@
     "./audit": {
       "types": "./dist/audit.d.ts",
       "default": "./dist/audit.js"
-    },
-    "./vite": {
-      "types": "./dist/vite.d.ts",
-      "default": "./dist/vite.js"
     },
     "./manifest": {
       "types": "./dist/manifest.d.ts",
@@ -60,13 +56,11 @@
   },
   "dependencies": {
     "@mdx-js/mdx": "3.1.1",
-    "@mdx-js/rollup": "3.1.1",
     "@modelcontextprotocol/server": "2.5.0",
     "@phun-ky/speccer": "11.11.3",
     "@shikijs/rehype": "4.6.1",
     "@ui-sdk/core": "0.1.0-beta.25",
     "@ui-sdk/react": "0.1.0-beta.25",
-    "@vitejs/plugin-react": "^6.3.1",
     "axe-core": "4.14.1",
     "oxc-parser": "0.162.0",
     "pixelmatch": "8.0.0",
@@ -80,8 +74,7 @@
   },
   "peerDependencies": {
     "react": "^19",
-    "react-dom": "^19",
-    "vite": "^8"
+    "react-dom": "^19"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.5.0",

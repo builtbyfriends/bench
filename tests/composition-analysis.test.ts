@@ -338,4 +338,86 @@ describe("Composition graph, similarity engine, palette, and closed-world valida
     )
     expect(bogusPair).toBeUndefined()
   })
+
+  it("follows same-file helper components (BotSetup -> BotSetupDraft) and avoids prop-bloat/slot/display-boolean noise", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bench-helpers-"))
+    tempDirs.push(dir)
+    mkdirSync(join(dir, "src"), { recursive: true })
+
+    writeFileSync(
+      join(dir, "src/Button.tsx"),
+      [
+        'import type { ReactNode } from "react";',
+        'export type ButtonProps = { variant: "solid" | "ghost"; size: "sm" | "md"; leadingIcon?: ReactNode; trailingIcon?: ReactNode; disabled?: boolean; loading?: boolean; children: ReactNode };',
+        'export function Button({ children }: ButtonProps) { return <button type="button" data-slot="button">{children}</button>; }'
+      ].join("\n"),
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/Button.stories.tsx"),
+      `import { Button } from "./Button";\nexport default { title: "Components/Button", component: Button, args: { variant: "solid", size: "md", children: "Ok" } };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    // Standard TextField with 13 total props (mostly standard form props) + TableCell with display booleans
+    writeFileSync(
+      join(dir, "src/TextField.tsx"),
+      [
+        "export type TextFieldProps = { label: string; name?: string; value?: string; defaultValue?: string; placeholder?: string; description?: string; error?: string; required?: boolean; disabled?: boolean; readOnly?: boolean; onValueChange?: (v: string) => void; size: 'sm' | 'md'; clearable?: boolean };",
+        'export function TextField(_p: TextFieldProps) { return <input data-slot="text-field" />; }'
+      ].join("\n"),
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/TextField.stories.tsx"),
+      `import { TextField } from "./TextField";\nexport default { title: "Components/TextField", component: TextField, args: { label: "Email", size: "md" } };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    writeFileSync(
+      join(dir, "src/TableCell.tsx"),
+      [
+        "export type TableCellProps = { muted?: boolean; mono?: boolean; truncate?: boolean; strong?: boolean };",
+        'export function TableCell(_p: TableCellProps) { return <td data-slot="table-cell" />; }'
+      ].join("\n"),
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/TableCell.stories.tsx"),
+      `import { TableCell } from "./TableCell";\nexport default { title: "Components/TableCell", component: TableCell, args: {} };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    // BotSetup delegates to same-file helper BotSetupDraft which composes Button + TextField
+    writeFileSync(
+      join(dir, "src/BotSetup.tsx"),
+      [
+        'import { Button } from "./Button";',
+        'import { TextField } from "./TextField";',
+        'function BotSetupDraft() { return <div><TextField label="Name" size="md" /><Button variant="solid" size="md">Create</Button></div>; }',
+        "export function BotSetup() { return <BotSetupDraft />; }"
+      ].join("\n"),
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/BotSetup.stories.tsx"),
+      `import { BotSetup } from "./BotSetup";\nexport default { title: "Blocks/Bot Setup", component: BotSetup, args: {} };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    const manifest = buildManifest({ rootDir: dir })
+    const graph = buildCompositionGraph(dir, manifest)
+
+    // BotSetup follows BotSetupDraft and picks up Button + TextField
+    const botSetup = graph.nodes.find((n) => n.name === "BotSetup")
+    expect(botSetup?.fanOut).toBe(2)
+    expect(botSetup?.uses).toContain("components-button")
+    expect(botSetup?.uses).toContain("components-text-field")
+    expect(botSetup?.dsCoverageRatio).toBeGreaterThan(0)
+
+    // No false smells on Button (2 slots), TextField (standard form props), or TableCell (display booleans)
+    expect(graph.smells.filter((s) => s.component === "Button" && s.code === "slot-escape-hatch-sprawl")).toHaveLength(0)
+    expect(graph.smells.filter((s) => s.component === "TextField" && s.code === "prop-bloat")).toHaveLength(0)
+    expect(graph.smells.filter((s) => s.component === "TableCell" && s.code === "boolean-prop-soup")).toHaveLength(0)
+  })
 })

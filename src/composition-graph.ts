@@ -138,7 +138,36 @@ const NATIVE_BOOLEAN_PROPS = new Set([
   "loading",
   "hidden",
   "multiple",
-  "selected"
+  "selected",
+  // Orthogonal presentation/typography flags (not mutually exclusive state machines)
+  "mono",
+  "truncate",
+  "muted",
+  "strong",
+  "italic",
+  "nowrap",
+  "tabularNums",
+  "uppercase",
+  "fullWidth"
+])
+
+const STANDARD_CONTROL_PROPS = new Set([
+  "value",
+  "defaultValue",
+  "onValueChange",
+  "onChange",
+  "name",
+  "disabled",
+  "readOnly",
+  "required",
+  "placeholder",
+  "description",
+  "error",
+  "aria-label",
+  "aria-labelledby",
+  "aria-describedby",
+  "id",
+  "children"
 ])
 
 const LAYOUT_HTML_TAGS = new Set(["div", "span", "section", "article", "header", "footer", "main", "aside", "nav", "p", "ul", "ol", "li"])
@@ -638,33 +667,37 @@ function detectComponentSmells(
     })
   }
 
-  if (component.props.length > 10) {
+  const customProps = component.props.filter(
+    (prop) => !STANDARD_CONTROL_PROPS.has(prop.name) && !prop.name.startsWith("aria-")
+  )
+  if (customProps.length > 10) {
     smells.push({
       code: "prop-bloat",
       component: component.name,
       layer,
       file,
-      message: `${component.name} exposes ${component.props.length} custom props (> 10).`,
+      message: `${component.name} exposes ${customProps.length} custom props (${component.props.length} total, excluding standard form/control props).`,
       suggestion:
         "Split into composable compound parts (Root + Header/Body/Footer) or accept children instead of config props."
     })
   }
 
-  const slotOrEscapeProps = component.props.filter(
-    (prop) =>
-      (prop.name !== "children" && /\b(?:ReactNode|ReactElement)\b/.test(prop.type)) ||
-      /^render[A-Z]/.test(prop.name) ||
-      /(?:ClassName|Props)$/.test(prop.name)
+  const namedSlotProps = component.props.filter(
+    (prop) => prop.name !== "children" && /\b(?:ReactNode|ReactElement)\b/.test(prop.type)
   )
-  if (slotOrEscapeProps.length >= 2) {
+  const escapeHatchProps = component.props.filter(
+    (prop) => /^render[A-Z]/.test(prop.name) || /(?:ClassName|Props)$/.test(prop.name)
+  )
+  if (namedSlotProps.length >= 4 || escapeHatchProps.length >= 2) {
+    const flagged = [...new Set([...namedSlotProps, ...escapeHatchProps].map((p) => p.name))]
     smells.push({
       code: "slot-escape-hatch-sprawl",
       component: component.name,
       layer,
       file,
-      message: `${component.name} has ${slotOrEscapeProps.length} slot/escape-hatch props (${slotOrEscapeProps.map((p) => p.name).join(", ")}).`,
+      message: `${component.name} has ${flagged.length} slot/escape-hatch props (${flagged.join(", ")}).`,
       suggestion:
-        "Convert named ReactNode / *ClassName / render* props into explicit compound subparts composed via children."
+        "Convert excess ReactNode / *ClassName / render* props into explicit compound subparts composed via children."
     })
   }
 
@@ -835,16 +868,68 @@ function mineClosedRepeatedMotifs(nodes: ReadonlyArray<ComponentGraphNode>): Arr
   )
 }
 
-function declarationMatchesComponentName(decl: Declaration, componentName: string): boolean {
+function declarationNames(decl: Declaration): Array<string> {
   if (decl.type === "FunctionDeclaration") {
-    return decl.id?.name === componentName
+    return decl.id?.name ? [decl.id.name] : []
   }
   if (decl.type === "VariableDeclaration") {
-    return decl.declarations.some(
-      (item) => item.id.type === "Identifier" && item.id.name === componentName
-    )
+    const names: Array<string> = []
+    for (const item of decl.declarations) {
+      if (item.id.type === "Identifier") {
+        names.push(item.id.name)
+      }
+    }
+    return names
   }
-  return false
+  return []
+}
+
+function collectReferencedTags(nodes: ReadonlyArray<SkeletonNode>, out: Set<string>): void {
+  for (const node of nodes) {
+    const root = node.tag.split(".")[0] ?? node.tag
+    if (/^[A-Z]/.test(root)) {
+      out.add(root)
+    }
+    collectReferencedTags(node.children, out)
+  }
+}
+
+function collectReachableDecls(
+  rootDecl: Declaration,
+  allDecls: ReadonlyArray<Declaration>,
+  ctx: WalkContext,
+  skeleton: Array<SkeletonNode>
+): Array<Declaration> {
+  const byName = new Map<string, Declaration>()
+  for (const decl of allDecls) {
+    for (const name of declarationNames(decl)) {
+      byName.set(name, decl)
+    }
+  }
+  const visited = new Set<Declaration>()
+  const queue: Array<Declaration> = [rootDecl]
+  const collected: Array<Declaration> = []
+
+  while (queue.length > 0) {
+    const current = queue.shift()
+    if (!current || visited.has(current)) continue
+    visited.add(current)
+    collected.push(current)
+
+    const localSkeleton: Array<SkeletonNode> = []
+    collectSkeletonFromDeclaration(current, ctx, localSkeleton)
+    skeleton.push(...localSkeleton)
+
+    const refs = new Set<string>()
+    collectReferencedTags(localSkeleton, refs)
+    for (const ref of refs) {
+      const helper = byName.get(ref)
+      if (helper && !visited.has(helper)) {
+        queue.push(helper)
+      }
+    }
+  }
+  return collected
 }
 
 export function buildCompositionGraph(rootDir: string, manifest: ComponentManifest): CompositionGraph {
@@ -900,13 +985,14 @@ export function buildCompositionGraph(rootDir: string, manifest: ComponentManife
             decls.push(decl)
           }
         }
-        const matchedDecl = decls.find((decl) => declarationMatchesComponentName(decl, component.name))
-        const targetDecls = matchedDecl ? [matchedDecl] : decls
+        const matchedDecl = decls.find((decl) => declarationNames(decl).includes(component.name))
         if (matchedDecl) {
-          styleSource = source.slice(matchedDecl.start, matchedDecl.end)
-        }
-        for (const decl of targetDecls) {
-          collectSkeletonFromDeclaration(decl, ctx, skeleton)
+          const reached = collectReachableDecls(matchedDecl, decls, ctx, skeleton)
+          styleSource = reached.map((d) => source.slice(d.start, d.end)).join("\n")
+        } else {
+          for (const decl of decls) {
+            collectSkeletonFromDeclaration(decl, ctx, skeleton)
+          }
         }
       } catch {
         // Skip unparseable files gracefully.

@@ -32,7 +32,35 @@ const NATIVE_BOOLEAN_PROPS = new Set([
     "loading",
     "hidden",
     "multiple",
-    "selected"
+    "selected",
+    // Orthogonal presentation/typography flags (not mutually exclusive state machines)
+    "mono",
+    "truncate",
+    "muted",
+    "strong",
+    "italic",
+    "nowrap",
+    "tabularNums",
+    "uppercase",
+    "fullWidth"
+]);
+const STANDARD_CONTROL_PROPS = new Set([
+    "value",
+    "defaultValue",
+    "onValueChange",
+    "onChange",
+    "name",
+    "disabled",
+    "readOnly",
+    "required",
+    "placeholder",
+    "description",
+    "error",
+    "aria-label",
+    "aria-labelledby",
+    "aria-describedby",
+    "id",
+    "children"
 ]);
 const LAYOUT_HTML_TAGS = new Set(["div", "span", "section", "article", "header", "footer", "main", "aside", "nav", "p", "ul", "ol", "li"]);
 const INTERACTIVE_HTML_TAGS = new Set(["button", "input", "select", "textarea", "dialog"]);
@@ -493,27 +521,28 @@ function detectComponentSmells(component, layer, file, conditionalBranches, rawH
             suggestion: "Replace layout/region booleans (show*/hide*/has*) with compound subparts or children composition, and replace mode booleans with a discriminated variant union."
         });
     }
-    if (component.props.length > 10) {
+    const customProps = component.props.filter((prop) => !STANDARD_CONTROL_PROPS.has(prop.name) && !prop.name.startsWith("aria-"));
+    if (customProps.length > 10) {
         smells.push({
             code: "prop-bloat",
             component: component.name,
             layer,
             file,
-            message: `${component.name} exposes ${component.props.length} custom props (> 10).`,
+            message: `${component.name} exposes ${customProps.length} custom props (${component.props.length} total, excluding standard form/control props).`,
             suggestion: "Split into composable compound parts (Root + Header/Body/Footer) or accept children instead of config props."
         });
     }
-    const slotOrEscapeProps = component.props.filter((prop) => (prop.name !== "children" && /\b(?:ReactNode|ReactElement)\b/.test(prop.type)) ||
-        /^render[A-Z]/.test(prop.name) ||
-        /(?:ClassName|Props)$/.test(prop.name));
-    if (slotOrEscapeProps.length >= 2) {
+    const namedSlotProps = component.props.filter((prop) => prop.name !== "children" && /\b(?:ReactNode|ReactElement)\b/.test(prop.type));
+    const escapeHatchProps = component.props.filter((prop) => /^render[A-Z]/.test(prop.name) || /(?:ClassName|Props)$/.test(prop.name));
+    if (namedSlotProps.length >= 4 || escapeHatchProps.length >= 2) {
+        const flagged = [...new Set([...namedSlotProps, ...escapeHatchProps].map((p) => p.name))];
         smells.push({
             code: "slot-escape-hatch-sprawl",
             component: component.name,
             layer,
             file,
-            message: `${component.name} has ${slotOrEscapeProps.length} slot/escape-hatch props (${slotOrEscapeProps.map((p) => p.name).join(", ")}).`,
-            suggestion: "Convert named ReactNode / *ClassName / render* props into explicit compound subparts composed via children."
+            message: `${component.name} has ${flagged.length} slot/escape-hatch props (${flagged.join(", ")}).`,
+            suggestion: "Convert excess ReactNode / *ClassName / render* props into explicit compound subparts composed via children."
         });
     }
     if (conditionalBranches >= 4) {
@@ -662,14 +691,59 @@ function mineClosedRepeatedMotifs(nodes) {
     }
     return motifs.toSorted((a, b) => b.occurrences.length - a.occurrences.length || b.nodeCount - a.nodeCount);
 }
-function declarationMatchesComponentName(decl, componentName) {
+function declarationNames(decl) {
     if (decl.type === "FunctionDeclaration") {
-        return decl.id?.name === componentName;
+        return decl.id?.name ? [decl.id.name] : [];
     }
     if (decl.type === "VariableDeclaration") {
-        return decl.declarations.some((item) => item.id.type === "Identifier" && item.id.name === componentName);
+        const names = [];
+        for (const item of decl.declarations) {
+            if (item.id.type === "Identifier") {
+                names.push(item.id.name);
+            }
+        }
+        return names;
     }
-    return false;
+    return [];
+}
+function collectReferencedTags(nodes, out) {
+    for (const node of nodes) {
+        const root = node.tag.split(".")[0] ?? node.tag;
+        if (/^[A-Z]/.test(root)) {
+            out.add(root);
+        }
+        collectReferencedTags(node.children, out);
+    }
+}
+function collectReachableDecls(rootDecl, allDecls, ctx, skeleton) {
+    const byName = new Map();
+    for (const decl of allDecls) {
+        for (const name of declarationNames(decl)) {
+            byName.set(name, decl);
+        }
+    }
+    const visited = new Set();
+    const queue = [rootDecl];
+    const collected = [];
+    while (queue.length > 0) {
+        const current = queue.shift();
+        if (!current || visited.has(current))
+            continue;
+        visited.add(current);
+        collected.push(current);
+        const localSkeleton = [];
+        collectSkeletonFromDeclaration(current, ctx, localSkeleton);
+        skeleton.push(...localSkeleton);
+        const refs = new Set();
+        collectReferencedTags(localSkeleton, refs);
+        for (const ref of refs) {
+            const helper = byName.get(ref);
+            if (helper && !visited.has(helper)) {
+                queue.push(helper);
+            }
+        }
+    }
+    return collected;
 }
 export function buildCompositionGraph(rootDir, manifest) {
     const dsLookup = new Map();
@@ -710,13 +784,15 @@ export function buildCompositionGraph(rootDir, manifest) {
                         decls.push(decl);
                     }
                 }
-                const matchedDecl = decls.find((decl) => declarationMatchesComponentName(decl, component.name));
-                const targetDecls = matchedDecl ? [matchedDecl] : decls;
+                const matchedDecl = decls.find((decl) => declarationNames(decl).includes(component.name));
                 if (matchedDecl) {
-                    styleSource = source.slice(matchedDecl.start, matchedDecl.end);
+                    const reached = collectReachableDecls(matchedDecl, decls, ctx, skeleton);
+                    styleSource = reached.map((d) => source.slice(d.start, d.end)).join("\n");
                 }
-                for (const decl of targetDecls) {
-                    collectSkeletonFromDeclaration(decl, ctx, skeleton);
+                else {
+                    for (const decl of decls) {
+                        collectSkeletonFromDeclaration(decl, ctx, skeleton);
+                    }
                 }
             }
             catch {
