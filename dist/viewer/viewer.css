@@ -768,6 +768,108 @@ body,
     max-inline-size: 100%;
   }
 
+  /* Composition file tree: component hierarchy with links to design-system peers. */
+  .bench-tree {
+    padding: var(--bench-space-4) var(--bench-space-5);
+    border: 1px solid var(--bench-border);
+    border-radius: var(--bench-radius-md);
+    background: var(--bench-bg-subtle);
+    font-family: var(--bench-font-mono);
+    font-size: var(--bench-text-xs);
+    line-height: 1.5;
+    overflow-x: auto;
+  }
+
+  .bench-tree-root {
+    display: flex;
+    align-items: center;
+    min-block-size: 26px;
+    color: var(--bench-fg);
+    font-weight: 600;
+  }
+
+  .bench-tree-branch {
+    margin: 0;
+    padding: 0 0 0 18px;
+    list-style: none;
+  }
+
+  .bench-tree-item {
+    position: relative;
+  }
+
+  .bench-tree-item::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 0;
+    inset-block-end: 0;
+    inset-inline-start: -12px;
+    inline-size: 1px;
+    background: var(--bench-border);
+  }
+
+  .bench-tree-item:last-child::before {
+    inset-block-end: auto;
+    block-size: 14px;
+  }
+
+  .bench-tree-item::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 14px;
+    inset-inline-start: -12px;
+    inline-size: 10px;
+    block-size: 1px;
+    background: var(--bench-border);
+  }
+
+  .bench-tree-row {
+    display: flex;
+    align-items: center;
+    min-block-size: 28px;
+  }
+
+  .bench-tree-link {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--bench-space-2);
+    padding: 2px 6px;
+    margin-inline-start: -6px;
+    border-radius: var(--bench-radius-sm);
+    color: var(--bench-fg);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: var(--bench-border);
+    text-underline-offset: 3px;
+    transition: background-color 120ms ease, text-decoration-color 120ms ease;
+  }
+
+  .bench-tree-link:hover {
+    background: var(--bench-bg-hover);
+    text-decoration-color: var(--bench-fg);
+  }
+
+  .bench-tree-link:focus-visible {
+    outline: 2px solid var(--bench-focus);
+    outline-offset: 1px;
+  }
+
+  .bench-tree-meta {
+    color: var(--bench-fg-subtle);
+    font-family: var(--bench-font-sans);
+    font-size: 0.6875rem;
+    font-weight: 400;
+    text-decoration: none;
+  }
+
+  .bench-tree-node {
+    color: var(--bench-fg-muted);
+  }
+
+  .bench-tree-slot {
+    color: var(--bench-fg-subtle);
+  }
+
   @media (max-width: 760px) {
     .bench-playground {
       grid-template-columns: minmax(0, 1fr);

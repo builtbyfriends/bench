@@ -374,6 +374,304 @@ export function extractComponentProps(componentFile, componentName) {
     }
     return [];
 }
+function formatJsxName(name) {
+    if (name.type === "JSXIdentifier") {
+        return name.name;
+    }
+    if (name.type === "JSXMemberExpression") {
+        const left = name.object.type === "JSXIdentifier"
+            ? name.object.name
+            : name.object.type === "JSXMemberExpression"
+                ? formatJsxName(name.object)
+                : "";
+        return left ? `${left}.${name.property.name}` : name.property.name;
+    }
+    return `${name.namespace.name}:${name.name.name}`;
+}
+function readJsxDataSlot(attributes) {
+    for (const attr of attributes) {
+        if (attr.type !== "JSXAttribute" || attr.name.type !== "JSXIdentifier") {
+            continue;
+        }
+        if (attr.name.name !== "data-slot") {
+            continue;
+        }
+        if (attr.value?.type === "Literal" && typeof attr.value.value === "string") {
+            return attr.value.value;
+        }
+        if (attr.value?.type === "JSXExpressionContainer" && attr.value.expression.type !== "JSXEmptyExpression") {
+            return readStringLiteral(attr.value.expression);
+        }
+    }
+    return undefined;
+}
+function mergeCompositionSiblings(nodes) {
+    const merged = [];
+    const byKey = new Map();
+    for (const node of nodes) {
+        const key = `${node.kind ?? "component"}:${node.name}`;
+        const existing = byKey.get(key);
+        if (!existing) {
+            const children = mergeCompositionSiblings(node.children);
+            byKey.set(key, { index: merged.length, children });
+            merged.push({ name: node.name, kind: node.kind, children });
+        }
+        else {
+            existing.children = mergeCompositionSiblings([...existing.children, ...node.children]);
+            merged[existing.index] = { name: node.name, kind: node.kind, children: existing.children };
+        }
+    }
+    return merged;
+}
+function compositionContainsName(node, targetName) {
+    if (node.name === targetName) {
+        return true;
+    }
+    return node.children.some((child) => compositionContainsName(child, targetName));
+}
+function extractJsxFromElement(element, localVars) {
+    const childNodes = [];
+    for (const attr of element.openingElement.attributes) {
+        if (attr.type !== "JSXAttribute" || attr.value?.type !== "JSXExpressionContainer") {
+            continue;
+        }
+        if (attr.value.expression.type === "JSXEmptyExpression") {
+            continue;
+        }
+        childNodes.push(...extractJsxFromExpression(attr.value.expression, localVars));
+    }
+    for (const child of element.children) {
+        childNodes.push(...extractJsxFromChild(child, localVars));
+    }
+    const mergedChildren = mergeCompositionSiblings(childNodes);
+    const tagName = formatJsxName(element.openingElement.name);
+    if (/^[A-Z]/.test(tagName) || tagName.startsWith("ui-")) {
+        return [{ name: tagName, kind: "component", children: mergedChildren }];
+    }
+    const slotName = readJsxDataSlot(element.openingElement.attributes);
+    if (slotName) {
+        return [{ name: slotName, kind: "slot", children: mergedChildren }];
+    }
+    return mergedChildren;
+}
+function extractJsxFromChild(child, localVars) {
+    if (child.type === "JSXElement") {
+        return extractJsxFromElement(child, localVars);
+    }
+    if (child.type === "JSXFragment") {
+        return child.children.flatMap((nested) => extractJsxFromChild(nested, localVars));
+    }
+    if (child.type === "JSXExpressionContainer" && child.expression.type !== "JSXEmptyExpression") {
+        return extractJsxFromExpression(child.expression, localVars);
+    }
+    return [];
+}
+function extractJsxFromExpression(expr, localVars) {
+    const unwrapped = unwrapExpression(expr);
+    if (!unwrapped) {
+        return [];
+    }
+    if (unwrapped.type === "JSXElement") {
+        return extractJsxFromElement(unwrapped, localVars);
+    }
+    if (unwrapped.type === "JSXFragment") {
+        return unwrapped.children.flatMap((nested) => extractJsxFromChild(nested, localVars));
+    }
+    if (unwrapped.type === "Identifier") {
+        const bound = localVars.get(unwrapped.name);
+        return bound ? [...bound] : [];
+    }
+    if (unwrapped.type === "ConditionalExpression") {
+        return [
+            ...extractJsxFromExpression(unwrapped.consequent, localVars),
+            ...extractJsxFromExpression(unwrapped.alternate, localVars)
+        ];
+    }
+    if (unwrapped.type === "LogicalExpression") {
+        return [
+            ...extractJsxFromExpression(unwrapped.left, localVars),
+            ...extractJsxFromExpression(unwrapped.right, localVars)
+        ];
+    }
+    if (unwrapped.type === "ArrayExpression") {
+        const out = [];
+        for (const item of unwrapped.elements) {
+            if (item && item.type !== "SpreadElement") {
+                out.push(...extractJsxFromExpression(item, localVars));
+            }
+        }
+        return out;
+    }
+    if (unwrapped.type === "ArrowFunctionExpression") {
+        return unwrapped.body.type === "BlockStatement"
+            ? extractJsxFromStatements(unwrapped.body.body, localVars)
+            : extractJsxFromExpression(unwrapped.body, localVars);
+    }
+    if (unwrapped.type === "FunctionExpression" && unwrapped.body) {
+        return extractJsxFromStatements(unwrapped.body.body, localVars);
+    }
+    if (unwrapped.type === "CallExpression") {
+        const out = [];
+        for (const arg of unwrapped.arguments) {
+            if (arg.type === "SpreadElement") {
+                continue;
+            }
+            const unwrappedArg = unwrapExpression(arg);
+            if (unwrappedArg?.type === "ArrowFunctionExpression") {
+                if (unwrappedArg.body.type === "BlockStatement") {
+                    out.push(...extractJsxFromStatements(unwrappedArg.body.body, localVars));
+                }
+                else {
+                    out.push(...extractJsxFromExpression(unwrappedArg.body, localVars));
+                }
+            }
+            else if (unwrappedArg?.type === "FunctionExpression" && unwrappedArg.body) {
+                out.push(...extractJsxFromStatements(unwrappedArg.body.body, localVars));
+            }
+        }
+        return out;
+    }
+    return [];
+}
+function extractJsxFromStatements(statements, inheritedVars) {
+    const localVars = new Map(inheritedVars);
+    const returned = [];
+    const visitStatement = (stmt) => {
+        if (stmt.type === "VariableDeclaration") {
+            for (const decl of stmt.declarations) {
+                if (decl.id.type === "Identifier" && decl.init) {
+                    const nodes = extractJsxFromExpression(decl.init, localVars);
+                    if (nodes.length > 0) {
+                        localVars.set(decl.id.name, mergeCompositionSiblings(nodes));
+                    }
+                }
+            }
+            return;
+        }
+        if (stmt.type === "ReturnStatement") {
+            if (stmt.argument) {
+                returned.push(...extractJsxFromExpression(stmt.argument, localVars));
+            }
+            return;
+        }
+        if (stmt.type === "BlockStatement") {
+            for (const inner of stmt.body) {
+                visitStatement(inner);
+            }
+            return;
+        }
+        if (stmt.type === "IfStatement") {
+            visitStatement(stmt.consequent);
+            if (stmt.alternate) {
+                visitStatement(stmt.alternate);
+            }
+            return;
+        }
+        if (stmt.type === "SwitchStatement") {
+            for (const switchCase of stmt.cases) {
+                for (const inner of switchCase.consequent) {
+                    visitStatement(inner);
+                }
+            }
+        }
+    };
+    for (const stmt of statements) {
+        visitStatement(stmt);
+    }
+    const merged = mergeCompositionSiblings(returned);
+    if (merged.length <= 1) {
+        return merged;
+    }
+    // Drop standalone early-return roots that are already nested inside another returned root.
+    return merged.filter((node, index) => !merged.some((other, otherIndex) => otherIndex !== index && other.children.some((child) => compositionContainsName(child, node.name))));
+}
+function findComponentFunctionBody(body, componentName) {
+    for (const stmt of body) {
+        const decl = stmt.type === "ExportNamedDeclaration" || stmt.type === "ExportDefaultDeclaration"
+            ? stmt.declaration
+            : stmt;
+        if (!decl) {
+            continue;
+        }
+        if (decl.type === "FunctionDeclaration" && decl.id?.name === componentName && decl.body) {
+            return decl.body;
+        }
+        if (decl.type === "VariableDeclaration") {
+            for (const item of decl.declarations) {
+                if (item.id.type !== "Identifier" || item.id.name !== componentName) {
+                    continue;
+                }
+                const init = unwrapExpression(item.init);
+                if (init?.type === "ArrowFunctionExpression") {
+                    return init.body;
+                }
+                if (init?.type === "FunctionExpression" && init.body) {
+                    return init.body;
+                }
+            }
+        }
+    }
+    return null;
+}
+function collectCompoundSubcomponentExports(body, componentName) {
+    const names = [];
+    const seen = new Set();
+    const pushName = (name) => {
+        if (name !== componentName &&
+            name.startsWith(componentName) &&
+            /^[A-Z]/.test(name) &&
+            !seen.has(name)) {
+            seen.add(name);
+            names.push(name);
+        }
+    };
+    for (const stmt of body) {
+        if (stmt.type !== "ExportNamedDeclaration") {
+            continue;
+        }
+        if (stmt.declaration?.type === "FunctionDeclaration" && stmt.declaration.id) {
+            pushName(stmt.declaration.id.name);
+        }
+        else if (stmt.declaration?.type === "VariableDeclaration") {
+            for (const decl of stmt.declaration.declarations) {
+                if (decl.id.type === "Identifier") {
+                    pushName(decl.id.name);
+                }
+            }
+        }
+        for (const spec of stmt.specifiers) {
+            if (spec.exportKind === "type") {
+                continue;
+            }
+            const exported = spec.exported.type === "Identifier" ? spec.exported.name : spec.exported.value;
+            pushName(exported);
+        }
+    }
+    return names.map((name) => ({ name, kind: "component", children: [] }));
+}
+export function extractComponentComposition(componentFile, componentName) {
+    if (!existsSync(componentFile)) {
+        return [];
+    }
+    const source = readFileSync(componentFile, "utf8");
+    const parsed = parseSync(componentFile, source);
+    const fnBody = findComponentFunctionBody(parsed.program.body, componentName);
+    if (!fnBody) {
+        return collectCompoundSubcomponentExports(parsed.program.body, componentName);
+    }
+    const emptyVars = new Map();
+    let nodes = fnBody.type === "BlockStatement"
+        ? extractJsxFromStatements(fnBody.body, emptyVars)
+        : extractJsxFromExpression(fnBody, emptyVars);
+    // Unwrap a single root slot/wrapper that represents the component itself (e.g. BoardCard -> board-card).
+    if (nodes.length === 1 && nodes[0]) {
+        const only = nodes[0];
+        if (only.kind === "slot" && slugify(only.name) === slugify(componentName) && only.children.length > 0) {
+            nodes = [...only.children];
+        }
+    }
+    return nodes;
+}
 function applyMetaObject(metaObj, out) {
     const metaTitle = readStringLiteral(getPropertyValue(metaObj, "title"));
     if (metaTitle) {
@@ -498,8 +796,17 @@ function parseStoryFile(rootDir, filePath) {
             .replace(/\.stories$/, "")
             .replace(/^\d+[-_]/, "");
     const importSpec = meta.componentName ? importMap.get(meta.componentName) : undefined;
-    const resolvedComponentFile = importSpec ? resolveImportFile(filePath, importSpec) : undefined;
+    const conventionalCandidates = [
+        join(rootDir, "components", `${inferredName}.tsx`),
+        join(rootDir, "src", "components", `${inferredName}.tsx`),
+        join(dirname(filePath), `${inferredName}.tsx`)
+    ];
+    const resolvedComponentFile = (importSpec ? resolveImportFile(filePath, importSpec) : undefined) ??
+        conventionalCandidates.find((candidate) => existsSync(candidate));
     const props = resolvedComponentFile ? extractComponentProps(resolvedComponentFile, inferredName) : [];
+    const composition = resolvedComponentFile
+        ? extractComponentComposition(resolvedComponentFile, inferredName)
+        : [];
     const stories = storyDeclarations.map((decl) => ({
         id: makeStoryId(resolvedTitle, decl.exportName),
         exportName: decl.exportName,
@@ -517,9 +824,15 @@ function parseStoryFile(rootDir, filePath) {
             ? relative(rootDir, resolvedComponentFile).replaceAll("\\", "/")
             : undefined,
         props,
+        composition: composition.length > 0 ? composition : undefined,
         stories
     };
 }
+const compositionNodeSchema = z.lazy(() => z.object({
+    name: z.string(),
+    kind: z.enum(["component", "slot"]).optional(),
+    children: z.array(compositionNodeSchema)
+}));
 const cachedManifestSchema = z.object({
     fingerprint: z.string(),
     manifest: z.object({
@@ -531,6 +844,7 @@ const cachedManifestSchema = z.object({
             storyFile: z.string(),
             componentFile: z.string().optional(),
             props: z.array(z.object({ name: z.string(), type: z.string(), required: z.boolean() })),
+            composition: z.array(compositionNodeSchema).optional(),
             stories: z.array(z.object({
                 id: z.string(),
                 exportName: z.string(),

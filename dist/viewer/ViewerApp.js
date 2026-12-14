@@ -439,7 +439,7 @@ function DocView({ target, registry, pages, decorators, theme, packageName }) {
     if (!component) {
         return null;
     }
-    return (_jsx(ComponentDocPage, { component: component, storyLoader: registry.storyLoaders[component.storyFile], decorators: decorators, theme: theme, packageName: packageName, docLoader: registry.docLoaders[component.storyFile] }));
+    return (_jsx(ComponentDocPage, { component: component, components: registry.manifest.components, storyLoader: registry.storyLoaders[component.storyFile], decorators: decorators, theme: theme, packageName: packageName, docLoader: registry.docLoaders[component.storyFile] }));
 }
 function frameTitle(target, pages, manifest) {
     if (target?.kind === "page") {
@@ -465,6 +465,7 @@ export function ViewerApp({ registry, pages = EMPTY_PAGES, decorators, defaultLa
     const searchInputRef = useRef(null);
     const navRef = useRef(null);
     const iframeRef = useRef(null);
+    const selectRef = useRef(() => { });
     const [initialFrameSrc] = useState(() => buildDocHref(findInitialTarget(registry.manifest, pages, initial), initial.theme));
     useEffect(() => {
         applyDocumentTheme(theme);
@@ -488,11 +489,16 @@ export function ViewerApp({ registry, pages = EMPTY_PAGES, decorators, defaultLa
         }
     }, []);
     const handleTargetMessage = useCallback((next, nextTheme) => {
-        setTarget(next);
+        if (initial.mode === "shell") {
+            selectRef.current(next);
+        }
+        else {
+            setTarget(next);
+        }
         if (nextTheme) {
             setTheme(nextTheme);
         }
-    }, []);
+    }, [initial.mode]);
     const handleOverflowMessage = useCallback((scrollWidth) => {
         setOverflowRequiredWidth((current) => Math.max(current, scrollWidth + SIDEBAR_WIDTH, window.innerWidth + 40));
     }, []);
@@ -532,6 +538,9 @@ export function ViewerApp({ registry, pages = EMPTY_PAGES, decorators, defaultLa
                 ?.scrollIntoView?.({ block: "nearest" });
         });
     }, [theme, autoHidden]);
+    useEffect(() => {
+        selectRef.current = select;
+    }, [select]);
     const changeTheme = useCallback((nextTheme) => {
         setTheme(nextTheme);
         postTarget(iframeRef.current, target, nextTheme);

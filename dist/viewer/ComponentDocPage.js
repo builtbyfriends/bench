@@ -4,7 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import { resolvePlaygroundTarget, resolveStoryExport } from "../csf.js";
 import { cx } from "./parts.js";
 import { MDX_DOC_SECTIONS } from "../doc-sections.js";
-import { Anatomy } from "./Anatomy.js";
+import { CompositionTree } from "./CompositionTree.js";
 import { Playground } from "./Playground.js";
 import { ensureForcedStates, force, forcedStates, stateTarget } from "./forced-states.js";
 export function componentRouteSlug(component) {
@@ -112,27 +112,9 @@ function StoryEmbed({ id, states }) {
     const wide = story?.parameters.layout === "fullscreen";
     return (_jsxs("figure", { className: cx("bench-embed", wide && "bench-embed-wide"), "data-bench-story-embed": id, children: [_jsx("figcaption", { className: "bench-embed-name", children: item.entry.name }), story ? (_jsx(StateErrorBoundary, { storyId: id, children: _jsxs("div", { className: "bench-embed-states", children: [_jsxs("div", { className: "bench-embed-state", children: [_jsx("div", { ref: rest, className: "bench-embed-stage", "data-bench-stage": "", children: _jsx(story.Component, {}) }), shown.length > 0 ? _jsx("span", { className: "bench-embed-state-name", children: "Rest" }) : null] }), shown.map(({ name, state }) => (_jsxs("div", { className: "bench-embed-state", children: [_jsx(StateCopy, { story: story, state: state }), _jsx("span", { className: "bench-embed-state-name", children: name })] }, name)))] }) })) : (_jsxs("span", { className: "bench-muted", children: ["This export isn't a story bench can draw: ", item.entry.exportName] }))] }));
 }
-// Pick the best story for anatomy using manifest/story metadata without pulling react-dom/server into the browser bundle.
-function selectAnatomyStory(states) {
-    const resolvedStates = states.filter((item) => item.resolved !== null);
-    if (resolvedStates.length === 0) {
-        return undefined;
-    }
-    const byTag = resolvedStates.find((item) => item.entry.tags.includes("anatomy") || item.resolved.tags.includes("anatomy"));
-    if (byTag) {
-        return byTag.resolved;
-    }
-    const candidates = resolvedStates.filter((item) => item.resolved.parameters.layout !== "fullscreen");
-    if (candidates.length === 0) {
-        return undefined;
-    }
-    const byName = candidates.find((item) => /^(?:anatomy|overview|default)$/i.test(item.entry.exportName));
-    return (byName ?? candidates[0])?.resolved;
-}
-// At the end of Composition, bench draws the anatomy of the component and its props.
-function Composition({ states, props }) {
-    const first = selectAnatomyStory(states);
-    return (_jsxs(_Fragment, { children: [first ? _jsx(Anatomy, { story: first }) : null, _jsx(ComponentPropsTable, { entries: props })] }));
+// At the end of Composition, bench renders the component hierarchy as a linked file tree and its props.
+function Composition({ component, slug, components, props }) {
+    return (_jsxs(_Fragment, { children: [_jsx(CompositionTree, { rootName: component.name, currentSlug: slug, nodes: component.composition ?? [], components: components }), _jsx(ComponentPropsTable, { entries: props })] }));
 }
 // Bench's drawing goes at the end of Composition, right before the heading of the section after it.
 const AFTER_COMPOSITION = MDX_DOC_SECTIONS[MDX_DOC_SECTIONS.indexOf("Composition") + 1];
@@ -146,6 +128,7 @@ export function PageDoc({ page }) {
     return (_jsxs("article", { "data-bench-page": page.slug, "data-bench-chrome": "", className: "bench-doc", children: [_jsx(DocHeader, { eyebrow: page.group, title: page.title, lead: page.lead }), _jsx("div", { className: "bench-doc-body", children: _jsx(page.Body, {}) })] }));
 }
 const EMPTY_DECORATORS = [];
+const EMPTY_COMPONENTS = [];
 const DocPageContext = createContext(null);
 function MdxStory({ id }) {
     const ctx = useContext(DocPageContext);
@@ -170,7 +153,7 @@ function MdxH1({ children }) {
 function MdxH2({ children }) {
     const ctx = useContext(DocPageContext);
     if (ctx && children === AFTER_COMPOSITION) {
-        return (_jsxs(_Fragment, { children: [_jsx(Composition, { states: ctx.states, props: ctx.props }), _jsx("h2", { children: children })] }));
+        return (_jsxs(_Fragment, { children: [_jsx(Composition, { component: ctx.component, slug: ctx.slug, components: ctx.components, props: ctx.props }), _jsx("h2", { children: children })] }));
     }
     return _jsx("h2", { children: children });
 }
@@ -182,7 +165,7 @@ const MDX_COMPONENTS = {
     h1: MdxH1,
     h2: MdxH2
 };
-export function ComponentDocPage({ component, storyLoader, decorators, theme, packageName, docLoader }) {
+export function ComponentDocPage({ component, components = EMPTY_COMPONENTS, storyLoader, decorators, theme, packageName, docLoader }) {
     const slug = componentRouteSlug(component);
     const [docState, setDocState] = useState(null);
     useEffect(() => {
@@ -283,12 +266,15 @@ export function ComponentDocPage({ component, storyLoader, decorators, theme, pa
         if (!activeStates || !activeProps)
             return null;
         return {
+            component: activeComponent,
+            slug,
+            components,
             states: activeStates,
             props: activeProps,
             decorators: decorators ?? EMPTY_DECORATORS,
             playgroundTarget
         };
-    }, [activeStates, activeProps, decorators, playgroundTarget]);
+    }, [activeComponent, slug, components, activeStates, activeProps, decorators, playgroundTarget]);
     if (activePage.kind === "loading" || (docLoader && !DocContent && !docError)) {
         return (_jsx("div", { "data-bench-loading": "true", "data-bench-chrome": "", className: "bench-doc bench-status", children: _jsx("span", { className: "bench-muted", children: "Loading\u2026" }) }));
     }
@@ -301,6 +287,6 @@ export function ComponentDocPage({ component, storyLoader, decorators, theme, pa
     if (DocContent && docCtx) {
         return (_jsxs("article", { "data-bench-component-page": slug, "data-bench-chrome": "", className: "bench-doc bench-mdx", children: [_jsx("p", { className: "bench-eyebrow", children: category }), _jsx(DocPageContext.Provider, { value: docCtx, children: createElement(DocContent, { components: MDX_COMPONENTS }) })] }));
     }
-    return (_jsxs("article", { "data-bench-component-page": slug, "data-bench-chrome": "", className: "bench-doc", children: [_jsx(DocHeader, { eyebrow: category, title: label, children: importLine ? (_jsx("pre", { className: "bench-import", children: _jsx("code", { children: importLine }) })) : null }), _jsxs("div", { className: "bench-doc-body", children: [playgroundTarget && activeComponent.props.length > 0 ? (_jsx(Playground, { target: playgroundTarget, props: activeComponent.props, decorators: decorators ?? EMPTY_DECORATORS })) : null, _jsx(StateRows, { states: activePage.states, theme: theme }), _jsx(ComponentPropsTable, { entries: activeComponent.props })] })] }));
+    return (_jsxs("article", { "data-bench-component-page": slug, "data-bench-chrome": "", className: "bench-doc", children: [_jsx(DocHeader, { eyebrow: category, title: label, children: importLine ? (_jsx("pre", { className: "bench-import", children: _jsx("code", { children: importLine }) })) : null }), _jsxs("div", { className: "bench-doc-body", children: [playgroundTarget && activeComponent.props.length > 0 ? (_jsx(Playground, { target: playgroundTarget, props: activeComponent.props, decorators: decorators ?? EMPTY_DECORATORS })) : null, _jsx(StateRows, { states: activePage.states, theme: theme }), activeComponent.composition && activeComponent.composition.length > 0 ? (_jsx(CompositionTree, { rootName: activeComponent.name, currentSlug: slug, nodes: activeComponent.composition, components: components })) : null, _jsx(ComponentPropsTable, { entries: activeComponent.props })] })] }));
 }
 //# sourceMappingURL=ComponentDocPage.js.map

@@ -17,7 +17,7 @@ import type { ComponentEntry, StoryEntry } from "../manifest.ts"
 import type { ViewerPage } from "./pages.ts"
 import { cx } from "./parts.tsx"
 import { MDX_DOC_SECTIONS } from "../doc-sections.ts"
-import { Anatomy } from "./Anatomy.tsx"
+import { CompositionTree } from "./CompositionTree.tsx"
 import { Playground } from "./Playground.tsx"
 import { ensureForcedStates, force, forcedStates, stateTarget } from "./forced-states.ts"
 import type { ForcedState } from "./forced-states.ts"
@@ -308,40 +308,26 @@ function StoryEmbed({ id, states }: { id: string; states: ReadonlyArray<Resolved
   )
 }
 
-// Pick the best story for anatomy using manifest/story metadata without pulling react-dom/server into the browser bundle.
-function selectAnatomyStory(states: ReadonlyArray<ResolvedStateItem>): ResolvedStory | undefined {
-  const resolvedStates = states.filter(
-    (item): item is ResolvedStateItem & { resolved: ResolvedStory } => item.resolved !== null
-  )
-  if (resolvedStates.length === 0) {
-    return undefined
-  }
-  const byTag = resolvedStates.find(
-    (item) => item.entry.tags.includes("anatomy") || item.resolved.tags.includes("anatomy")
-  )
-  if (byTag) {
-    return byTag.resolved
-  }
-  const candidates = resolvedStates.filter((item) => item.resolved.parameters.layout !== "fullscreen")
-  if (candidates.length === 0) {
-    return undefined
-  }
-  const byName = candidates.find((item) => /^(?:anatomy|overview|default)$/i.test(item.entry.exportName))
-  return (byName ?? candidates[0])?.resolved
-}
-
-// At the end of Composition, bench draws the anatomy of the component and its props.
+// At the end of Composition, bench renders the component hierarchy as a linked file tree and its props.
 function Composition({
-  states,
+  component,
+  slug,
+  components,
   props
 }: {
-  states: ReadonlyArray<ResolvedStateItem>
+  component: ComponentEntry
+  slug: string
+  components: ReadonlyArray<ComponentEntry>
   props: ComponentEntry["props"]
 }): ReactElement {
-  const first = selectAnatomyStory(states)
   return (
     <>
-      {first ? <Anatomy story={first} /> : null}
+      <CompositionTree
+        rootName={component.name}
+        currentSlug={slug}
+        nodes={component.composition ?? []}
+        components={components}
+      />
       <ComponentPropsTable entries={props} />
     </>
   )
@@ -396,6 +382,9 @@ export function PageDoc({ page }: { page: ViewerPage }): ReactElement {
 }
 
 type DocPageContextValue = {
+  readonly component: ComponentEntry
+  readonly slug: string
+  readonly components: ReadonlyArray<ComponentEntry>
   readonly states: ReadonlyArray<ResolvedStateItem>
   readonly props: ComponentEntry["props"]
   readonly decorators: ReadonlyArray<ViewerDecorator>
@@ -403,6 +392,7 @@ type DocPageContextValue = {
 }
 
 const EMPTY_DECORATORS: ReadonlyArray<ViewerDecorator> = []
+const EMPTY_COMPONENTS: ReadonlyArray<ComponentEntry> = []
 const DocPageContext = createContext<DocPageContextValue | null>(null)
 
 function MdxStory({ id }: { id: string }): ReactElement {
@@ -441,7 +431,12 @@ function MdxH2({ children }: { children?: ReactNode }): ReactElement {
   if (ctx && children === AFTER_COMPOSITION) {
     return (
       <>
-        <Composition states={ctx.states} props={ctx.props} />
+        <Composition
+          component={ctx.component}
+          slug={ctx.slug}
+          components={ctx.components}
+          props={ctx.props}
+        />
         <h2>{children}</h2>
       </>
     )
@@ -460,6 +455,7 @@ const MDX_COMPONENTS = {
 
 export function ComponentDocPage({
   component,
+  components = EMPTY_COMPONENTS,
   storyLoader,
   decorators,
   theme,
@@ -467,6 +463,7 @@ export function ComponentDocPage({
   docLoader
 }: {
   component: ComponentEntry
+  components?: ReadonlyArray<ComponentEntry> | undefined
   storyLoader: (() => Promise<Record<string, StoryModuleValue>>) | undefined
   decorators?: ReadonlyArray<ViewerDecorator> | undefined
   theme: "system" | "light" | "dark"
@@ -588,12 +585,15 @@ export function ComponentDocPage({
   const docCtx = useMemo<DocPageContextValue | null>(() => {
     if (!activeStates || !activeProps) return null
     return {
+      component: activeComponent,
+      slug,
+      components,
       states: activeStates,
       props: activeProps,
       decorators: decorators ?? EMPTY_DECORATORS,
       playgroundTarget
     }
-  }, [activeStates, activeProps, decorators, playgroundTarget])
+  }, [activeComponent, slug, components, activeStates, activeProps, decorators, playgroundTarget])
 
   if (activePage.kind === "loading" || (docLoader && !DocContent && !docError)) {
     return (
@@ -652,6 +652,14 @@ export function ComponentDocPage({
           />
         ) : null}
         <StateRows states={activePage.states} theme={theme} />
+        {activeComponent.composition && activeComponent.composition.length > 0 ? (
+          <CompositionTree
+            rootName={activeComponent.name}
+            currentSlug={slug}
+            nodes={activeComponent.composition}
+            components={components}
+          />
+        ) : null}
         <ComponentPropsTable entries={activeComponent.props} />
       </div>
     </article>

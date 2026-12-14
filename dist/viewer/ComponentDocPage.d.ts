@@ -37,8 +37,9 @@ export type DocModuleLoader = () => Promise<{
 export declare function PageDoc({ page }: {
     page: ViewerPage;
 }): ReactElement;
-export declare function ComponentDocPage({ component, storyLoader, decorators, theme, packageName, docLoader }: {
+export declare function ComponentDocPage({ component, components, storyLoader, decorators, theme, packageName, docLoader }: {
     component: ComponentEntry;
+    components?: ReadonlyArray<ComponentEntry> | undefined;
     storyLoader: (() => Promise<Record<string, StoryModuleValue>>) | undefined;
     decorators?: ReadonlyArray<ViewerDecorator> | undefined;
     theme: "system" | "light" | "dark";

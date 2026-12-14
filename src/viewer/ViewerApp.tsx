@@ -818,6 +818,7 @@ function DocView({
   return (
     <ComponentDocPage
       component={component}
+      components={registry.manifest.components}
       storyLoader={registry.storyLoaders[component.storyFile]}
       decorators={decorators}
       theme={theme}
@@ -904,6 +905,7 @@ export function ViewerApp({
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const navRef = useRef<HTMLElement | null>(null)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const selectRef = useRef<(next: DocTarget) => void>(() => {})
   const [initialFrameSrc] = useState<string | null>(() =>
     buildDocHref(findInitialTarget(registry.manifest, pages, initial), initial.theme)
   )
@@ -934,12 +936,19 @@ export function ViewerApp({
     }
   }, [])
 
-  const handleTargetMessage = useCallback((next: DocTarget, nextTheme?: ViewerTheme) => {
-    setTarget(next)
-    if (nextTheme) {
-      setTheme(nextTheme)
-    }
-  }, [])
+  const handleTargetMessage = useCallback(
+    (next: DocTarget, nextTheme?: ViewerTheme) => {
+      if (initial.mode === "shell") {
+        selectRef.current(next)
+      } else {
+        setTarget(next)
+      }
+      if (nextTheme) {
+        setTheme(nextTheme)
+      }
+    },
+    [initial.mode]
+  )
 
   const handleOverflowMessage = useCallback((scrollWidth: number) => {
     setOverflowRequiredWidth((current) =>
@@ -991,6 +1000,10 @@ export function ViewerApp({
     },
     [theme, autoHidden]
   )
+
+  useEffect(() => {
+    selectRef.current = select
+  }, [select])
 
   const changeTheme = useCallback(
     (nextTheme: ViewerTheme) => {
