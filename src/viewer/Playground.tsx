@@ -261,7 +261,8 @@ export function Playground({
     return null
   }
 
-  const drawn = decorate(decorators, () => createElement(target.component, values))
+  const allDecorators = target.decorators?.length ? [...target.decorators, ...decorators] : decorators
+  const drawn = decorate(allDecorators, () => createElement(target.component, values))
   const set = (name: string, value: unknown) => setValues((current) => ({ ...current, [name]: value }))
 
   return (

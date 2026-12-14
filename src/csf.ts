@@ -492,6 +492,7 @@ export type StoryRenderResult = ReactNode
 export type PlaygroundTarget = {
   component: ComponentType<Record<string, unknown>>
   args: Record<string, unknown>
+  decorators?: ReadonlyArray<ViewerDecorator> | undefined
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -503,10 +504,21 @@ type RawRenderFn = (args: Record<string, unknown>, context: StoryContext<Record<
 type PreferredStoryInfo = {
   args: Record<string, unknown>
   render?: RawRenderFn | undefined
+  decorators?: ReadonlyArray<ViewerDecorator> | undefined
   title?: string | undefined
   name?: string | undefined
   parameters?: Record<string, unknown> | undefined
   tags?: ReadonlyArray<string> | undefined
+}
+
+function asDecorators(value: unknown): ReadonlyArray<ViewerDecorator> {
+  if (typeof value === "function") {
+    return [value as ViewerDecorator]
+  }
+  if (Array.isArray(value)) {
+    return value.filter((item): item is ViewerDecorator => typeof item === "function")
+  }
+  return []
 }
 
 function firstStoryInfo(mod: Record<string, StoryModuleValue>): PreferredStoryInfo {
@@ -524,6 +536,7 @@ function firstStoryInfo(mod: Record<string, StoryModuleValue>): PreferredStoryIn
       return {
         args: isPlainRecord(composed.args) ? { ...composed.args } : {},
         render: typeof composed.render === "function" ? (composed.render as RawRenderFn) : undefined,
+        decorators: asDecorators(composed.decorators),
         title: typeof composed.title === "string" ? composed.title : undefined,
         name: typeof composed.name === "string" ? composed.name : exportName,
         parameters: isPlainRecord(composed.parameters) ? composed.parameters : undefined,
@@ -533,6 +546,7 @@ function firstStoryInfo(mod: Record<string, StoryModuleValue>): PreferredStoryIn
     return {
       args: isPlainRecord(value.args) ? { ...value.args } : {},
       render: typeof value.render === "function" ? (value.render as RawRenderFn) : undefined,
+      decorators: asDecorators(value.decorators),
       name: typeof value.name === "string" ? value.name : exportName
     }
   }
@@ -554,6 +568,9 @@ export function resolvePlaygroundTarget(mod: Record<string, StoryModuleValue>): 
   const metaArgs = isPlainRecord(meta.args) ? meta.args : {}
   const story = firstStoryInfo(mod)
   const mergedArgs = { ...metaArgs, ...story.args }
+  const metaDecorators = asDecorators(meta.decorators)
+  const storyDecorators = story.decorators ?? []
+  const combinedDecorators = [...new Set([...storyDecorators, ...metaDecorators])]
   const renderFn =
     story.render ??
     (typeof meta.render === "function" ? (meta.render as RawRenderFn) : undefined)
@@ -569,12 +586,14 @@ export function resolvePlaygroundTarget(mod: Record<string, StoryModuleValue>): 
       renderFn(liveArgs, { args: liveArgs, parameters, title, name, tags })
     return {
       component: RenderWrapper,
-      args: mergedArgs
+      args: mergedArgs,
+      ...(combinedDecorators.length > 0 ? { decorators: combinedDecorators } : {})
     }
   }
 
   return {
     component: component as ComponentType<Record<string, unknown>>,
-    args: mergedArgs
+    args: mergedArgs,
+    ...(combinedDecorators.length > 0 ? { decorators: combinedDecorators } : {})
   }
 }

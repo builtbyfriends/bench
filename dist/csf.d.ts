@@ -175,6 +175,7 @@ export type StoryRenderResult = ReactNode;
 export type PlaygroundTarget = {
     component: ComponentType<Record<string, unknown>>;
     args: Record<string, unknown>;
+    decorators?: ReadonlyArray<ViewerDecorator> | undefined;
 };
 /** The component a story file's meta names, with the meta/default-story args as its starting props, for bench's live playground. */
 export declare function resolvePlaygroundTarget(mod: Record<string, StoryModuleValue>): PlaygroundTarget | null;

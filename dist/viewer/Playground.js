@@ -181,7 +181,8 @@ export function Playground({ target, props, decorators, controls: includeControl
     if (!target) {
         return null;
     }
-    const drawn = decorate(decorators, () => createElement(target.component, values));
+    const allDecorators = target.decorators?.length ? [...target.decorators, ...decorators] : decorators;
+    const drawn = decorate(allDecorators, () => createElement(target.component, values));
     const set = (name, value) => setValues((current) => ({ ...current, [name]: value }));
     return (_jsxs("section", { className: "bench-playground", "aria-label": "Playground", children: [_jsxs("div", { ref: stage, className: "bench-playground-stage", "data-bench-stage": "", inert: state !== "rest", children: [drawn, emptyNotice ? (_jsx("p", { className: "bench-playground-empty", role: "status", "data-bench-empty-render": "true", children: emptyNotice })) : null] }, `${state}-${JSON.stringify(values)}`), _jsxs("div", { ref: controlsRef, className: "bench-playground-controls", children: [controls.map((control) => {
                         if (control.kind === "choice") {

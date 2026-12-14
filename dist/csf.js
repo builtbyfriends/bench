@@ -231,6 +231,15 @@ export function resolveStoryExport(mod, exportName, globalDecorators = []) {
 function isPlainRecord(value) {
     return typeof value === "object" && value !== null;
 }
+function asDecorators(value) {
+    if (typeof value === "function") {
+        return [value];
+    }
+    if (Array.isArray(value)) {
+        return value.filter((item) => typeof item === "function");
+    }
+    return [];
+}
 function firstStoryInfo(mod) {
     const entries = Object.entries(mod).filter(([key]) => key !== "default");
     const preferred = entries.find(([key]) => /^(?:default|overview)$/i.test(key)) ?? entries[0];
@@ -245,6 +254,7 @@ function firstStoryInfo(mod) {
             return {
                 args: isPlainRecord(composed.args) ? { ...composed.args } : {},
                 render: typeof composed.render === "function" ? composed.render : undefined,
+                decorators: asDecorators(composed.decorators),
                 title: typeof composed.title === "string" ? composed.title : undefined,
                 name: typeof composed.name === "string" ? composed.name : exportName,
                 parameters: isPlainRecord(composed.parameters) ? composed.parameters : undefined,
@@ -254,6 +264,7 @@ function firstStoryInfo(mod) {
         return {
             args: isPlainRecord(value.args) ? { ...value.args } : {},
             render: typeof value.render === "function" ? value.render : undefined,
+            decorators: asDecorators(value.decorators),
             name: typeof value.name === "string" ? value.name : exportName
         };
     }
@@ -273,6 +284,9 @@ export function resolvePlaygroundTarget(mod) {
     const metaArgs = isPlainRecord(meta.args) ? meta.args : {};
     const story = firstStoryInfo(mod);
     const mergedArgs = { ...metaArgs, ...story.args };
+    const metaDecorators = asDecorators(meta.decorators);
+    const storyDecorators = story.decorators ?? [];
+    const combinedDecorators = [...new Set([...storyDecorators, ...metaDecorators])];
     const renderFn = story.render ??
         (typeof meta.render === "function" ? meta.render : undefined);
     // When a story supplies a custom `render(args)` (e.g. wrapping children/icons/slots for compound blocks),
@@ -285,12 +299,14 @@ export function resolvePlaygroundTarget(mod) {
         const RenderWrapper = (liveArgs) => renderFn(liveArgs, { args: liveArgs, parameters, title, name, tags });
         return {
             component: RenderWrapper,
-            args: mergedArgs
+            args: mergedArgs,
+            ...(combinedDecorators.length > 0 ? { decorators: combinedDecorators } : {})
         };
     }
     return {
         component: component,
-        args: mergedArgs
+        args: mergedArgs,
+        ...(combinedDecorators.length > 0 ? { decorators: combinedDecorators } : {})
     };
 }
 //# sourceMappingURL=csf.js.map

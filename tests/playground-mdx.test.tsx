@@ -224,4 +224,57 @@ describe("MDX <Playground /> component", () => {
     fireEvent.click(screen.getByRole("radio", { name: "account" }))
     expect(screen.getByRole("button", { name: "Acme Studio" }).getAttribute("data-kind")).toBe("account")
   })
+
+  it("composes meta.decorators in Playground so table/list/SVG child components mount inside valid parent elements", async () => {
+    function TableHeaderCell({ label }: { label: string }) {
+      return createElement("th", { scope: "col" }, label)
+    }
+    const thComponent: ComponentEntry = {
+      name: "TableHeaderCell",
+      title: "Components/Table Header Cell",
+      storyFile: "components/TableHeaderCell.stories.tsx",
+      props: [{ name: "label", type: "string", required: true }],
+      stories: [
+        {
+          id: "components-table-header-cell--default",
+          exportName: "Default",
+          name: "Default",
+          title: "Components/Table Header Cell",
+          filePath: "components/TableHeaderCell.stories.tsx",
+          line: 1,
+          tags: []
+        }
+      ]
+    }
+    const MdxDoc = ({ components }: { components?: MdxComponents }) => {
+      const H1 = components?.h1 ?? "h1"
+      const Playground = components?.Playground
+      return createElement("div", null, createElement(H1, null, "TableHeaderCell"), Playground ? createElement(Playground) : null)
+    }
+    const storyModule: Record<string, StoryModuleValue> = {
+      default: {
+        title: "Components/Table Header Cell",
+        component: TableHeaderCell as never,
+        args: { label: "Property" } as never,
+        decorators: [
+          (Story: () => unknown) =>
+            createElement("table", null, createElement("thead", null, createElement("tr", null, Story() as never)))
+        ]
+      } as unknown as StoryModuleValue,
+      Default: { args: { label: "Property" } } as unknown as StoryModuleValue
+    }
+
+    const { container } = render(
+      <ComponentDocPage
+        component={thComponent}
+        storyLoader={async () => storyModule}
+        docLoader={async () => ({ default: MdxDoc })}
+        theme="light"
+      />
+    )
+
+    const th = await screen.findByRole("columnheader", { name: "Property" })
+    expect(th.parentElement?.tagName).toBe("TR")
+    expect(container.querySelector(".bench-playground-stage table > thead > tr > th")).toBe(th)
+  })
 })
