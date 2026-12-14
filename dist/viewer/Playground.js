@@ -47,12 +47,70 @@ function Choice({ name, value, options, onChange }) {
                 }, children: [_jsx(SegmentedControlIndicator, {}), options.map((option) => (_jsx(SegmentedControlItem, { value: option.value, children: option.text }, option.value)))] })] }));
 }
 const decorate = (decorators, render) => decorators.reduce((inner, decorator) => () => decorator(inner, { args: {}, parameters: {}, tags: [] }), render)();
+function detectEmptyStage(area) {
+    const children = [...area.children].filter((child) => !child.hasAttribute("data-bench-empty-render"));
+    const text = children.map((child) => child.textContent ?? "").join("").trim();
+    if (children.length === 0 && text.length === 0) {
+        return "Nothing rendered — populate meta.args or default story args for required props.";
+    }
+    // Skip geometry checks in headless jsdom where layout boxes are always 0x0.
+    if (document.documentElement.clientWidth === 0) {
+        return null;
+    }
+    const isTransparent = (color) => !color || color === "transparent" || color === "rgba(0, 0, 0, 0)" || color === "rgb(0 0 0 / 0)";
+    const allNodes = children.flatMap((child) => [child, ...child.querySelectorAll("*")]);
+    let hasBox = false;
+    let hasPaint = text.length > 0;
+    for (const node of allNodes) {
+        if (!(node instanceof Element)) {
+            continue;
+        }
+        const style = getComputedStyle(node);
+        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) {
+            continue;
+        }
+        const rect = node.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) {
+            continue;
+        }
+        hasBox = true;
+        const tag = node.tagName.toLowerCase();
+        if (tag === "svg" ||
+            tag === "img" ||
+            tag === "canvas" ||
+            tag === "video" ||
+            tag === "input" ||
+            tag === "textarea" ||
+            tag === "select" ||
+            tag === "hr") {
+            hasPaint = true;
+            break;
+        }
+        const hasBg = !isTransparent(style.backgroundColor) || style.backgroundImage !== "none";
+        const hasBorder = (parseFloat(style.borderTopWidth) > 0 && !isTransparent(style.borderTopColor)) ||
+            (parseFloat(style.borderRightWidth) > 0 && !isTransparent(style.borderRightColor)) ||
+            (parseFloat(style.borderBottomWidth) > 0 && !isTransparent(style.borderBottomColor)) ||
+            (parseFloat(style.borderLeftWidth) > 0 && !isTransparent(style.borderLeftColor));
+        if (hasBg || hasBorder || style.boxShadow !== "none") {
+            hasPaint = true;
+            break;
+        }
+    }
+    if (!hasBox) {
+        return "Nothing visible rendered (0×0 box) — check meta.args or default story args.";
+    }
+    if (!hasPaint) {
+        return "Nothing visible rendered (blank/transparent) — check meta.args or icon/children props.";
+    }
+    return null;
+}
 export function Playground({ target, props, decorators, controls: includeControls, exclude, showState = true }) {
     const [values, setValues] = useState(() => ({ ...target?.args }));
     const [state, setState] = useState("rest");
     const stage = useRef(null);
     const controlsRef = useRef(null);
     const [hasControl, setHasControl] = useState(false);
+    const [emptyNotice, setEmptyNotice] = useState(null);
     const includeSet = includeControls ? new Set(includeControls) : null;
     const excludeSet = exclude ? new Set(exclude) : null;
     const controls = target
@@ -75,6 +133,7 @@ export function Playground({ target, props, decorators, controls: includeControl
             ensureForcedStates();
             force(control, area, state);
         }
+        setEmptyNotice(area ? detectEmptyStage(area) : null);
     }, [state, values, target]);
     // Switch each control between `label ---- control` and stacked `label / control` based on actual room.
     useLayoutEffect(() => {
@@ -124,7 +183,7 @@ export function Playground({ target, props, decorators, controls: includeControl
     }
     const drawn = decorate(decorators, () => createElement(target.component, values));
     const set = (name, value) => setValues((current) => ({ ...current, [name]: value }));
-    return (_jsxs("section", { className: "bench-playground", "aria-label": "Playground", children: [_jsx("div", { ref: stage, className: "bench-playground-stage", "data-bench-stage": "", inert: state !== "rest", children: drawn }, `${state}-${JSON.stringify(values)}`), _jsxs("div", { ref: controlsRef, className: "bench-playground-controls", children: [controls.map((control) => {
+    return (_jsxs("section", { className: "bench-playground", "aria-label": "Playground", children: [_jsxs("div", { ref: stage, className: "bench-playground-stage", "data-bench-stage": "", inert: state !== "rest", children: [drawn, emptyNotice ? (_jsx("p", { className: "bench-playground-empty", role: "status", "data-bench-empty-render": "true", children: emptyNotice })) : null] }, `${state}-${JSON.stringify(values)}`), _jsxs("div", { ref: controlsRef, className: "bench-playground-controls", children: [controls.map((control) => {
                         if (control.kind === "choice") {
                             const options = [
                                 ...(control.optional ? [{ value: NONE, text: "Default" }] : []),

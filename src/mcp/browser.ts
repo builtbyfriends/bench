@@ -57,6 +57,71 @@ export type RenderStoryResult = {
   a11yViolations?: ReadonlyArray<AxeViolationSummary>
   pinIssues: ReadonlyArray<string>
   clippedContent: ReadonlyArray<string>
+  emptyRender?: string
+}
+
+async function detectEmptyRender(page: Page): Promise<string | undefined> {
+  return page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("[data-bench-story-root]")
+    if (!root) {
+      return "Story root container was not mounted."
+    }
+    const text = (root.textContent ?? "").trim()
+    if (root.childElementCount === 0 && text.length === 0) {
+      return "Story rendered empty DOM (returned null or no children)."
+    }
+    const isTransparent = (color: string): boolean =>
+      !color || color === "transparent" || color === "rgba(0, 0, 0, 0)" || color === "rgb(0 0 0 / 0)"
+
+    const elements = [...root.querySelectorAll<HTMLElement>("*")]
+    let hasVisibleBox = false
+    let hasVisiblePaint = text.length > 0
+
+    for (const el of elements) {
+      const style = getComputedStyle(el)
+      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) {
+        continue
+      }
+      const rect = el.getBoundingClientRect()
+      if (rect.width < 1 || rect.height < 1) {
+        continue
+      }
+      hasVisibleBox = true
+      const tag = el.tagName.toLowerCase()
+      if (
+        tag === "svg" ||
+        tag === "img" ||
+        tag === "canvas" ||
+        tag === "video" ||
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        tag === "hr"
+      ) {
+        hasVisiblePaint = true
+        break
+      }
+      const hasBg = !isTransparent(style.backgroundColor) || style.backgroundImage !== "none"
+      const hasBorder =
+        (parseFloat(style.borderTopWidth) > 0 && !isTransparent(style.borderTopColor)) ||
+        (parseFloat(style.borderRightWidth) > 0 && !isTransparent(style.borderRightColor)) ||
+        (parseFloat(style.borderBottomWidth) > 0 && !isTransparent(style.borderBottomColor)) ||
+        (parseFloat(style.borderLeftWidth) > 0 && !isTransparent(style.borderLeftColor))
+      const hasShadow = style.boxShadow !== "none"
+      if (hasBg || hasBorder || hasShadow) {
+        hasVisiblePaint = true
+        break
+      }
+    }
+
+    if (!hasVisibleBox) {
+      return "Story rendered only zero-size or hidden elements (0×0)."
+    }
+    if (!hasVisiblePaint) {
+      return "Story rendered no visible content (transparent/blank box — check meta.args or required icon/children)."
+    }
+    return undefined
+  })
 }
 
 // Content a story hides by accident: an element that clips vertically (overflow hidden or clip) while its content
@@ -401,12 +466,14 @@ export class ViewerBrowserPool {
 
       const pinIssues = await checkSpeccerPins(page)
       const clippedContent = await findClippedContent(page)
+      const emptyRender = viewerState.status === "ready" ? await detectEmptyRender(page) : undefined
       const ok =
         viewerState.status === "ready" &&
         consoleErrors.length === 0 &&
         pageErrors.length === 0 &&
         pinIssues.length === 0 &&
-        clippedContent.length === 0
+        clippedContent.length === 0 &&
+        !emptyRender
 
       const result: RenderStoryResult = {
         storyId: options.storyId,
@@ -418,7 +485,8 @@ export class ViewerBrowserPool {
         metrics,
         scale,
         pinIssues,
-        clippedContent
+        clippedContent,
+        ...(emptyRender ? { emptyRender } : {})
       }
 
       if (viewerState.error) {

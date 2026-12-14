@@ -617,6 +617,8 @@ async function runVerify(pool, viewerUrl, storyId, outDir, responsive = false) {
             suggestions.push(`${item.theme}: anatomy pin: ${issue}`);
         for (const issue of item.clippedContent)
             suggestions.push(`${item.theme}: content cut off: ${issue}`);
+        if (item.emptyRender)
+            suggestions.push(`${item.theme}: empty render: ${item.emptyRender}`);
         for (const violation of blockingA11yViolations(item)) {
             suggestions.push(`${item.theme}: ${violation.id} (${violation.impact}, ${violation.nodes} nodes): ${violation.help}`);
             for (const example of violation.examples) {

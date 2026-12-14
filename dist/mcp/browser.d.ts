@@ -51,6 +51,7 @@ export type RenderStoryResult = {
     a11yViolations?: ReadonlyArray<AxeViolationSummary>;
     pinIssues: ReadonlyArray<string>;
     clippedContent: ReadonlyArray<string>;
+    emptyRender?: string;
 };
 export declare function blockingA11yViolations(result: RenderStoryResult): ReadonlyArray<AxeViolationSummary>;
 export declare function screenshotExtensionFor(format: ScreenshotFormat): string;

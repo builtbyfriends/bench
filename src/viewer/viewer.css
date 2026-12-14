@@ -790,12 +790,25 @@ body,
 
   .bench-playground-stage {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: safe center;
+    gap: var(--bench-space-3);
     min-width: 0;
     min-block-size: 240px;
     padding: var(--bench-space-10);
     overflow-x: auto;
+  }
+
+  .bench-playground-empty {
+    margin: 0;
+    padding: var(--bench-space-2) var(--bench-space-3);
+    border: 1px dashed var(--bench-border);
+    border-radius: var(--bench-radius-sm);
+    color: var(--bench-fg-subtle);
+    font-size: var(--bench-text-xs);
+    text-align: center;
+    max-inline-size: 320px;
   }
 
   .bench-playground-controls {

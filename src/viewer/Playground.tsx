@@ -110,6 +110,70 @@ export type PlaygroundProps = {
   showState?: boolean | undefined
 }
 
+function detectEmptyStage(area: HTMLElement): string | null {
+  const children = [...area.children].filter(
+    (child) => !child.hasAttribute("data-bench-empty-render")
+  )
+  const text = children.map((child) => child.textContent ?? "").join("").trim()
+  if (children.length === 0 && text.length === 0) {
+    return "Nothing rendered — populate meta.args or default story args for required props."
+  }
+  // Skip geometry checks in headless jsdom where layout boxes are always 0x0.
+  if (document.documentElement.clientWidth === 0) {
+    return null
+  }
+  const isTransparent = (color: string): boolean =>
+    !color || color === "transparent" || color === "rgba(0, 0, 0, 0)" || color === "rgb(0 0 0 / 0)"
+  const allNodes = children.flatMap((child) => [child, ...child.querySelectorAll("*")])
+  let hasBox = false
+  let hasPaint = text.length > 0
+  for (const node of allNodes) {
+    if (!(node instanceof Element)) {
+      continue
+    }
+    const style = getComputedStyle(node)
+    if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) {
+      continue
+    }
+    const rect = node.getBoundingClientRect()
+    if (rect.width < 1 || rect.height < 1) {
+      continue
+    }
+    hasBox = true
+    const tag = node.tagName.toLowerCase()
+    if (
+      tag === "svg" ||
+      tag === "img" ||
+      tag === "canvas" ||
+      tag === "video" ||
+      tag === "input" ||
+      tag === "textarea" ||
+      tag === "select" ||
+      tag === "hr"
+    ) {
+      hasPaint = true
+      break
+    }
+    const hasBg = !isTransparent(style.backgroundColor) || style.backgroundImage !== "none"
+    const hasBorder =
+      (parseFloat(style.borderTopWidth) > 0 && !isTransparent(style.borderTopColor)) ||
+      (parseFloat(style.borderRightWidth) > 0 && !isTransparent(style.borderRightColor)) ||
+      (parseFloat(style.borderBottomWidth) > 0 && !isTransparent(style.borderBottomColor)) ||
+      (parseFloat(style.borderLeftWidth) > 0 && !isTransparent(style.borderLeftColor))
+    if (hasBg || hasBorder || style.boxShadow !== "none") {
+      hasPaint = true
+      break
+    }
+  }
+  if (!hasBox) {
+    return "Nothing visible rendered (0×0 box) — check meta.args or default story args."
+  }
+  if (!hasPaint) {
+    return "Nothing visible rendered (blank/transparent) — check meta.args or icon/children props."
+  }
+  return null
+}
+
 export function Playground({
   target,
   props,
@@ -123,6 +187,7 @@ export function Playground({
   const stage = useRef<HTMLDivElement>(null)
   const controlsRef = useRef<HTMLDivElement>(null)
   const [hasControl, setHasControl] = useState(false)
+  const [emptyNotice, setEmptyNotice] = useState<string | null>(null)
   const includeSet = includeControls ? new Set(includeControls) : null
   const excludeSet = exclude ? new Set(exclude) : null
   const controls = target
@@ -146,6 +211,7 @@ export function Playground({
       ensureForcedStates()
       force(control, area, state)
     }
+    setEmptyNotice(area ? detectEmptyStage(area) : null)
   }, [state, values, target])
 
   // Switch each control between `label ---- control` and stacked `label / control` based on actual room.
@@ -208,6 +274,11 @@ export function Playground({
         inert={state !== "rest"}
       >
         {drawn}
+        {emptyNotice ? (
+          <p className="bench-playground-empty" role="status" data-bench-empty-render="true">
+            {emptyNotice}
+          </p>
+        ) : null}
       </div>
       <div ref={controlsRef} className="bench-playground-controls">
         {controls.map((control) => {
