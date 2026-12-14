@@ -148,32 +148,34 @@ function StateRow({
   theme: "system" | "light" | "dark"
 }): ReactElement {
   const isolatedHref = `/story/${encodeURIComponent(item.entry.id)}${theme === "system" ? "" : `?theme=${theme}`}`
-  const layout = item.resolved?.parameters.layout ?? "centered"
+  const layout = item.resolved?.parameters.layout ?? "padded"
   return (
-    <>
-      <div id={item.entry.id} className={cx("bench-row-name", layout === "fullscreen" && "bench-row-wide")}>
+    <div id={item.entry.id} className="bench-story-card">
+      <div className="bench-story-card-header">
         <span className="bench-label">{item.entry.name}</span>
         <Button render={<a href={isolatedHref} target="_blank" rel="noreferrer" />} data-variant="link">
           Open alone
         </Button>
       </div>
-      <div className={cx("bench-row-preview", layout === "fullscreen" && "bench-row-wide")}>
-        <div
-          className={cx("bench-row-stage", layout === "fullscreen" && "bench-row-stage-fullscreen")}
-          data-bench-stage=""
-        >
-          {item.resolved ? (
-            <StateErrorBoundary key={item.entry.id} storyId={item.entry.id}>
-              <item.resolved.Component />
-            </StateErrorBoundary>
-          ) : (
-            <span className="bench-muted">
-              This export isn&apos;t a story bench can draw: {item.entry.exportName}
-            </span>
-          )}
-        </div>
+      <div
+        className={cx(
+          "bench-row-stage",
+          layout === "centered" && "bench-row-stage-centered",
+          layout === "fullscreen" && "bench-row-stage-fullscreen"
+        )}
+        data-bench-stage=""
+      >
+        {item.resolved ? (
+          <StateErrorBoundary key={item.entry.id} storyId={item.entry.id}>
+            <item.resolved.Component />
+          </StateErrorBoundary>
+        ) : (
+          <span className="bench-muted">
+            This export isn&apos;t a story bench can draw: {item.entry.exportName}
+          </span>
+        )}
       </div>
-    </>
+    </div>
   )
 }
 
@@ -185,9 +187,7 @@ function StateRows({
   theme: "system" | "light" | "dark"
 }) {
   return (
-    <section aria-label="Stories" className="bench-rows">
-      <div className="bench-row-head">Name</div>
-      <div className="bench-row-head bench-row-head-preview">Preview</div>
+    <section aria-label="Stories" className="bench-story-list">
       {states.map((item) => (
         <StateRow key={item.entry.id} item={item} theme={theme} />
       ))}
@@ -352,28 +352,30 @@ function ComponentPropsTable({ entries }: { entries: ComponentEntry["props"] }):
   }
   return (
     <section className="bench-section" aria-label="Props">
-      <table className="bench-table">
-        <thead>
-          <tr>
-            <th scope="col">Prop</th>
-            <th scope="col">Type</th>
-            <th scope="col">Required</th>
-          </tr>
-        </thead>
-        <tbody>
-          {entries.map((prop) => (
-            <tr key={prop.name}>
-              <td>
-                <code>{prop.name}</code>
-              </td>
-              <td>
-                <code className="bench-muted">{prop.type}</code>
-              </td>
-              <td className="bench-muted">{prop.required ? "Yes" : "No"}</td>
+      <div className="bench-table-wrap">
+        <table className="bench-table">
+          <thead>
+            <tr>
+              <th scope="col">Prop</th>
+              <th scope="col">Type</th>
+              <th scope="col">Required</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {entries.map((prop) => (
+              <tr key={prop.name}>
+                <td>
+                  <code>{prop.name}</code>
+                </td>
+                <td>
+                  <code className="bench-muted">{prop.type}</code>
+                </td>
+                <td className="bench-muted">{prop.required ? "Yes" : "No"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   )
 }
@@ -638,6 +640,13 @@ export function ComponentDocPage({
         ) : null}
       </DocHeader>
       <div className="bench-doc-body">
+        {playgroundTarget && activeComponent.props.length > 0 ? (
+          <Playground
+            target={playgroundTarget}
+            props={activeComponent.props}
+            decorators={decorators ?? EMPTY_DECORATORS}
+          />
+        ) : null}
         <StateRows states={activePage.states} theme={theme} />
         <ComponentPropsTable entries={activeComponent.props} />
       </div>
