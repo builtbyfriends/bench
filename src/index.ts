@@ -5,6 +5,8 @@ export type { BenchApiRules, BenchConfig, ResolvedBenchConfig }
 export function defineConfig(config: BenchConfig): BenchConfig {
   return config
 }
+export { BENCH_LAYERS } from "./doc-sections.ts"
+export type { BenchLayer } from "./doc-sections.ts"
 export { META_SYMBOL, PREVIEW_SYMBOL, STORY_SYMBOL, defineMain, definePreview, isCsfStory } from "./csf.ts"
 export type {
   AnyCsfStory,

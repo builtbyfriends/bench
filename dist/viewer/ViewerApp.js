@@ -214,6 +214,15 @@ function resolveNavAction(event, inEditable) {
 function targetKey(target) {
     return `${target.kind}:${target.slug}`;
 }
+const LAYER_ORDER = new Map([
+    ["Tokens", 0],
+    ["Components", 1],
+    ["Blocks", 2]
+]);
+function layerRank(category) {
+    const top = category.split(" / ")[0]?.trim() ?? category;
+    return LAYER_ORDER.get(top) ?? 99;
+}
 function groupNavItems(pages, components) {
     const groups = new Map();
     const add = (category, item) => {
@@ -235,7 +244,9 @@ function groupNavItems(pages, components) {
         const slug = componentRouteSlug(component);
         add(category, { kind: "component", slug, key: targetKey({ kind: "component", slug }), label });
     }
-    return [...groups.entries()].map(([category, items]) => ({ category, items }));
+    return [...groups.entries()]
+        .sort(([a], [b]) => layerRank(a) - layerRank(b))
+        .map(([category, items]) => ({ category, items }));
 }
 function stepNavigation(groups, currentKey, direction) {
     if (groups.length === 0) {

@@ -1,8 +1,10 @@
 import type { DocFormat } from "./agent-docs.ts";
 import type { ComponentEntry, ComponentManifest } from "./manifest.ts";
 export declare const REQUIRED_DOC_SECTIONS: readonly ["Purpose", "When Not to Use", "Do / Don't", "Accessibility"];
-export { MDX_DOC_SECTIONS } from "./doc-sections.ts";
-export type DocIssueCode = "MISSING_DOC" | "MISSING_FRONTMATTER" | "MISSING_SECTION" | "EMPTY_SECTION" | "UNFILLED_PLACEHOLDER" | "MISSING_DO_DONT" | "REPEATS_PAGE" | "SLOP_PHRASE" | "CODE_ELLIPSIS_STUB" | "UNKNOWN_STORY_REF" | "SECTION_ORDER" | "UNKNOWN_SECTION" | "MDX_COMPILE_ERROR" | "MDX_EXTRA_MARKUP" | "STORY_PLACEMENT" | "MISSING_STORY_ARGS";
+export { BENCH_LAYERS, MDX_DOC_SECTIONS } from "./doc-sections.ts";
+export type { BenchLayer } from "./doc-sections.ts";
+export declare function isValidLayerTitle(title: string): boolean;
+export type DocIssueCode = "MISSING_DOC" | "MISSING_FRONTMATTER" | "MISSING_SECTION" | "EMPTY_SECTION" | "UNFILLED_PLACEHOLDER" | "MISSING_DO_DONT" | "REPEATS_PAGE" | "SLOP_PHRASE" | "CODE_ELLIPSIS_STUB" | "UNKNOWN_STORY_REF" | "SECTION_ORDER" | "UNKNOWN_SECTION" | "MDX_COMPILE_ERROR" | "MDX_EXTRA_MARKUP" | "STORY_PLACEMENT" | "MISSING_STORY_ARGS" | "INVALID_CATEGORY";
 export type DocValidationIssue = {
     file: string;
     code: DocIssueCode;

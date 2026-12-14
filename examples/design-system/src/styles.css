@@ -108,6 +108,14 @@
   }
 }
 
+/* Action Bar block */
+.ds-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
 /* Token board */
 .ds-token-board {
   display: grid;

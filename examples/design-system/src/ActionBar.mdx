@@ -1,0 +1,69 @@
+---
+title: "Blocks/Action Bar"
+component: "ActionBar"
+import: "./ActionBar"
+---
+
+import { ActionBar } from "./ActionBar";
+
+# Action Bar
+
+Pair a single primary or destructive action with an optional secondary cancel button.
+
+Action Bar composes `Button` primitives into a consistent footer row for forms and dialogs so primary and secondary actions never compete.
+
+<Playground />
+
+## Installation
+
+```bash
+npm install @example/ui
+```
+
+## Composition
+
+Places the secondary `Button` before the primary (or destructive) `Button` inside a `[data-slot="action-bar"]` row.
+
+## Usage
+
+```tsx
+import { ActionBar } from "@example/ui"
+
+function FormFooter() {
+  return <ActionBar primaryLabel="Save changes" secondaryLabel="Cancel" />
+}
+```
+
+## Destructive Confirmation
+
+Set `destructive` to switch the primary button to the destructive variant for irreversible actions.
+
+<Story id="blocks-action-bar--destructive" />
+
+```tsx
+<ActionBar primaryLabel="Delete project" secondaryLabel="Cancel" destructive />
+```
+
+## Styling
+
+Uses `--ds-space-2` for horizontal spacing between buttons inside `.ds-action-bar`.
+
+## Data Attributes
+
+### ActionBar
+`[data-slot="action-bar"]`
+
+- `role="group"`: Groups the related form or dialog actions.
+
+## API Reference
+
+Action Bar accepts `primaryLabel`, `secondaryLabel`, `destructive`, `saving`, `onPrimary`, and `onSecondary` as listed above.
+
+## Accessibility
+
+Groups the buttons inside `role="group"` with `aria-label="Actions"` and disables the secondary cancel button while `saving` is in flight.
+
+### Tested Behavior
+
+- Renders cleanly in light and dark modes with zero contrast or axe-core violations.
+- Keeps the secondary button disabled while `saving` is true.

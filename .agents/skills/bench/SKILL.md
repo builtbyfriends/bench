@@ -29,6 +29,16 @@ After editing any component or story:
 
 Repeat until every command exits `0`.
 
+## Design System Split (Enforced)
+
+Every story and doc title must belong to one of three canonical layers (ordered identically in the sidebar):
+
+- `Tokens/<Name>` — semantic color, spacing, radius, size, and typography tokens
+- `Components/<Name>` — atomic, reusable UI primitives (e.g. `Button`, `Spinner`, `Dialog`)
+- `Blocks/<Name>` — composed multi-component patterns (e.g. `Action Bar`, `Composer`, `Comment`)
+
+`bench check-docs` and `bench new` reject non-canonical top-level categories (`INVALID_CATEGORY`).
+
 ## Agent-First Component API Design
 
 When authoring or refactoring design system components, balance explicitness against call-site bloat:

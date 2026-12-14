@@ -363,6 +363,17 @@ function targetKey(target: DocTarget): string {
   return `${target.kind}:${target.slug}`
 }
 
+const LAYER_ORDER = new Map<string, number>([
+  ["Tokens", 0],
+  ["Components", 1],
+  ["Blocks", 2]
+])
+
+function layerRank(category: string): number {
+  const top = category.split(" / ")[0]?.trim() ?? category
+  return LAYER_ORDER.get(top) ?? 99
+}
+
 function groupNavItems(
   pages: ReadonlyArray<ViewerPage>,
   components: ReadonlyArray<ComponentEntry>
@@ -387,7 +398,9 @@ function groupNavItems(
     const slug = componentRouteSlug(component)
     add(category, { kind: "component", slug, key: targetKey({ kind: "component", slug }), label })
   }
-  return [...groups.entries()].map(([category, items]) => ({ category, items }))
+  return [...groups.entries()]
+    .sort(([a], [b]) => layerRank(a) - layerRank(b))
+    .map(([category, items]) => ({ category, items }))
 }
 
 function stepNavigation(

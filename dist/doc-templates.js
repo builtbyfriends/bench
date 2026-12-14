@@ -2,12 +2,17 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { compileSync, createProcessor } from "@mdx-js/mdx";
 import { parseSync } from "oxc-parser";
 import { mdxCheckOptions } from "./mdx-check-options.js";
-import { MDX_DOC_SECTIONS } from "./doc-sections.js";
+import { BENCH_LAYERS, MDX_DOC_SECTIONS } from "./doc-sections.js";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { extractComponentSurface } from "./agent-docs.js";
 import { buildManifest, slugify } from "./manifest.js";
 export const REQUIRED_DOC_SECTIONS = ["Purpose", "When Not to Use", "Do / Don't", "Accessibility"];
-export { MDX_DOC_SECTIONS } from "./doc-sections.js";
+export { BENCH_LAYERS, MDX_DOC_SECTIONS } from "./doc-sections.js";
+const VALID_LAYERS = new Set(BENCH_LAYERS);
+export function isValidLayerTitle(title) {
+    const top = title.split("/")[0]?.trim() ?? "";
+    return VALID_LAYERS.has(top);
+}
 const PLACEHOLDER_PATTERNS = [
     { label: "TODO marker", pattern: /\bTODO\b/ },
     { label: "TBD marker", pattern: /\bTBD\b/ },
@@ -89,6 +94,9 @@ export function scaffoldComponentDocs(rootDir, options) {
     const targetDir = resolve(rootDir, options.dir ?? (existing ? dirname(existing.storyFile) : "src/components"));
     mkdirSync(targetDir, { recursive: true });
     const title = options.title ?? existing?.title ?? `Components/${options.name}`;
+    if (!isValidLayerTitle(title)) {
+        throw new Error(`Invalid title "${title}". Bench enforces the Tokens / Components / Blocks split (use "Tokens/...", "Components/...", or "Blocks/...").`);
+    }
     const docPath = join(targetDir, `${options.name}.${ext}`);
     writeFileGuarded(rootDir, docPath, renderComponentDocTemplate({
         name: options.name,
@@ -179,7 +187,19 @@ function checkFrontmatter(file, content, issues) {
             file,
             code: "MISSING_FRONTMATTER",
             message: "MDX YAML frontmatter is missing required `title` and/or `component` keys.",
-            fix: 'Add both `title: "<Category/ComponentName>"` and `component: "<ComponentName>"` inside the opening `---` frontmatter block.'
+            fix: 'Add both `title: "<Tokens|Components|Blocks>/<Name>"` and `component: "<ComponentName>"` inside the opening `---` frontmatter block.'
+        });
+        return;
+    }
+    const titleMatch = /^title:\s*["']?([^"'\n]+?)["']?\s*$/m.exec(fm);
+    const rawTitle = titleMatch?.[1]?.trim();
+    if (rawTitle && !isValidLayerTitle(rawTitle)) {
+        const top = rawTitle.split("/")[0]?.trim() || rawTitle;
+        issues.push({
+            file,
+            code: "INVALID_CATEGORY",
+            message: `Frontmatter title "${rawTitle}" uses category "${top}". Bench enforces the Tokens / Components / Blocks design split.`,
+            fix: `Change frontmatter \`title\` to start with "Tokens/", "Components/", or "Blocks/".`
         });
     }
 }
@@ -569,9 +589,18 @@ export function checkProjectDocs(rootDir, manifest, options = {}) {
     let checkedDocs = 0;
     let failedDocs = 0;
     for (const component of manifest.components) {
-        const storyArgIssues = [];
-        checkRequiredStoryArgs(rootDir, component, storyArgIssues);
-        issues.push(...storyArgIssues);
+        const storyIssues = [];
+        if (!isValidLayerTitle(component.title)) {
+            const top = component.title.split("/")[0]?.trim() || component.title;
+            storyIssues.push({
+                file: component.storyFile,
+                code: "INVALID_CATEGORY",
+                message: `Story title "${component.title}" uses category "${top}". Bench enforces the Tokens / Components / Blocks design split.`,
+                fix: `Change the story \`title\` in \`${component.storyFile}\` to start with "Tokens/", "Components/", or "Blocks/".`
+            });
+        }
+        checkRequiredStoryArgs(rootDir, component, storyIssues);
+        issues.push(...storyIssues);
         const docAbs = resolveDocForComponent(rootDir, component, docsDir);
         if (!docAbs) {
             if (!allowMissing) {
@@ -588,7 +617,7 @@ export function checkProjectDocs(rootDir, manifest, options = {}) {
         checkedDocs += 1;
         const relPath = relative(rootDir, docAbs).replaceAll("\\", "/");
         const result = validateComponentDoc(relPath, readFileSync(docAbs, "utf8"), knownStoryIds, component.stories.map((story) => story.id));
-        if (!result.ok || storyArgIssues.length > 0) {
+        if (!result.ok || storyIssues.length > 0) {
             failedDocs += 1;
             issues.push(...result.issues);
         }

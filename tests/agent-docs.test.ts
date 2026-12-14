@@ -45,7 +45,7 @@ function createFixtureDir(): string {
       'import { definePreview } from "@builtbyfriends/bench";',
       'import { Dialog } from "./Dialog";',
       "const preview = definePreview({});",
-      'const meta = preview.meta({ title: "Overlays/Dialog", component: Dialog });',
+      'const meta = preview.meta({ title: "Components/Dialog", component: Dialog });',
       "export default meta;",
       "export const Default = meta.story({ args: { open: true } });"
     ].join("\n")
@@ -71,7 +71,7 @@ describe("ui-sdk-style agent docs", () => {
     expect(listRes.exitCode).toBe(0)
     expect(listRes.stdout).toContain("# @acme/ui")
     expect(listRes.stdout).toContain(
-      "- [Dialog](./components/dialog.md): Overlays/Dialog (1 story, 4 parts)."
+      "- [Dialog](./components/dialog.md): Components/Dialog (1 story, 4 parts)."
     )
 
     const showRes = await runCli(["show", "Dialog", "--md", "--root", root])
@@ -85,7 +85,7 @@ describe("ui-sdk-style agent docs", () => {
     expect(showRes.stdout).toContain("`data-open`")
     expect(showRes.stdout).toContain("`--dialog-radius`")
     expect(showRes.stdout).toContain("- `open?` (`boolean`)")
-    expect(showRes.stdout).toContain("`overlays-dialog--default`")
+    expect(showRes.stdout).toContain("`components-dialog--default`")
   })
 
   it("writes llms.txt, README.md, and per-component markdown files via bench docs", async () => {
@@ -106,9 +106,9 @@ describe("ui-sdk-style agent docs", () => {
 
     const showMdx = await runCli(["show", "Dialog", "--mdx", "--root", root])
     expect(showMdx.exitCode).toBe(0)
-    expect(showMdx.stdout).toContain('title: "Overlays/Dialog"')
+    expect(showMdx.stdout).toContain('title: "Components/Dialog"')
     expect(showMdx.stdout).toContain('component: "Dialog"')
-    expect(showMdx.stdout).toContain('<Story id="overlays-dialog--default" />')
+    expect(showMdx.stdout).toContain('<Story id="components-dialog--default" />')
 
     const docsMdx = await runCli(["docs", "--format", "mdx", "--out", "mdx-docs", "--root", root])
     expect(docsMdx.exitCode).toBe(0)
@@ -130,7 +130,7 @@ describe("ui-sdk-style agent docs", () => {
       "--dir",
       "src",
       "--title",
-      "Overlays/Dialog",
+      "Components/Dialog",
       "--format",
       "mdx",
       "--root",
@@ -154,13 +154,13 @@ describe("ui-sdk-style agent docs", () => {
       join(root, "src/Dialog.mdx"),
       [
         "---",
-        'title: "Overlays/Dialog"',
+        'title: "Components/Dialog"',
         'component: "Dialog"',
         "---",
         "",
         "# Dialog",
         "",
-        '<Story id="overlays-dialog--does-not-exist" />',
+        '<Story id="components-dialog--does-not-exist" />',
         "",
         "## Installation",
         "",
@@ -186,13 +186,13 @@ describe("ui-sdk-style agent docs", () => {
     expect(slopCheck.stdout).toContain("CODE_ELLIPSIS_STUB")
     expect(slopCheck.stdout).toContain("UNKNOWN_STORY_REF")
     expect(slopCheck.stdout).toContain('"fix":')
-    expect(slopCheck.stdout).toContain("overlays-dialog--default")
+    expect(slopCheck.stdout).toContain("components-dialog--default")
 
     writeFileSync(
       join(root, "src/Dialog.mdx"),
       [
         "---",
-        'title: "Overlays/Dialog"',
+        'title: "Components/Dialog"',
         'component: "Dialog"',
         "---",
         "",
@@ -214,7 +214,7 @@ describe("ui-sdk-style agent docs", () => {
         "",
         "## Usage",
         "",
-        '<Story id="overlays-dialog--default" />',
+        '<Story id="components-dialog--default" />',
         "",
         "## Styling",
         "",

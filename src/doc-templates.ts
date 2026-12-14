@@ -3,7 +3,7 @@ import { compileSync, createProcessor } from "@mdx-js/mdx"
 import { parseSync } from "oxc-parser"
 import type { Expression, ObjectExpression } from "oxc-parser"
 import { mdxCheckOptions } from "./mdx-check-options.ts"
-import { MDX_DOC_SECTIONS } from "./doc-sections.ts"
+import { BENCH_LAYERS, MDX_DOC_SECTIONS } from "./doc-sections.ts"
 import { basename, dirname, extname, join, relative, resolve } from "node:path"
 import { extractComponentSurface } from "./agent-docs.ts"
 import type { DocFormat } from "./agent-docs.ts"
@@ -12,7 +12,15 @@ import type { ComponentEntry, ComponentManifest } from "./manifest.ts"
 
 export const REQUIRED_DOC_SECTIONS = ["Purpose", "When Not to Use", "Do / Don't", "Accessibility"] as const
 
-export { MDX_DOC_SECTIONS } from "./doc-sections.ts"
+export { BENCH_LAYERS, MDX_DOC_SECTIONS } from "./doc-sections.ts"
+export type { BenchLayer } from "./doc-sections.ts"
+
+const VALID_LAYERS = new Set<string>(BENCH_LAYERS)
+
+export function isValidLayerTitle(title: string): boolean {
+  const top = title.split("/")[0]?.trim() ?? ""
+  return VALID_LAYERS.has(top)
+}
 
 export type DocIssueCode =
   | "MISSING_DOC"
@@ -31,6 +39,7 @@ export type DocIssueCode =
   | "MDX_EXTRA_MARKUP"
   | "STORY_PLACEMENT"
   | "MISSING_STORY_ARGS"
+  | "INVALID_CATEGORY"
 
 export type DocValidationIssue = {
   file: string
@@ -243,6 +252,11 @@ export function scaffoldComponentDocs(rootDir: string, options: ScaffoldOptions)
   mkdirSync(targetDir, { recursive: true })
 
   const title = options.title ?? existing?.title ?? `Components/${options.name}`
+  if (!isValidLayerTitle(title)) {
+    throw new Error(
+      `Invalid title "${title}". Bench enforces the Tokens / Components / Blocks split (use "Tokens/...", "Components/...", or "Blocks/...").`
+    )
+  }
   const docPath = join(targetDir, `${options.name}.${ext}`)
   writeFileGuarded(
     rootDir,
@@ -353,7 +367,19 @@ function checkFrontmatter(file: string, content: string, issues: Array<DocValida
       file,
       code: "MISSING_FRONTMATTER",
       message: "MDX YAML frontmatter is missing required `title` and/or `component` keys.",
-      fix: 'Add both `title: "<Category/ComponentName>"` and `component: "<ComponentName>"` inside the opening `---` frontmatter block.'
+      fix: 'Add both `title: "<Tokens|Components|Blocks>/<Name>"` and `component: "<ComponentName>"` inside the opening `---` frontmatter block.'
+    })
+    return
+  }
+  const titleMatch = /^title:\s*["']?([^"'\n]+?)["']?\s*$/m.exec(fm)
+  const rawTitle = titleMatch?.[1]?.trim()
+  if (rawTitle && !isValidLayerTitle(rawTitle)) {
+    const top = rawTitle.split("/")[0]?.trim() || rawTitle
+    issues.push({
+      file,
+      code: "INVALID_CATEGORY",
+      message: `Frontmatter title "${rawTitle}" uses category "${top}". Bench enforces the Tokens / Components / Blocks design split.`,
+      fix: `Change frontmatter \`title\` to start with "Tokens/", "Components/", or "Blocks/".`
     })
   }
 }
@@ -824,9 +850,18 @@ export function checkProjectDocs(
   let failedDocs = 0
 
   for (const component of manifest.components) {
-    const storyArgIssues: Array<DocValidationIssue> = []
-    checkRequiredStoryArgs(rootDir, component, storyArgIssues)
-    issues.push(...storyArgIssues)
+    const storyIssues: Array<DocValidationIssue> = []
+    if (!isValidLayerTitle(component.title)) {
+      const top = component.title.split("/")[0]?.trim() || component.title
+      storyIssues.push({
+        file: component.storyFile,
+        code: "INVALID_CATEGORY",
+        message: `Story title "${component.title}" uses category "${top}". Bench enforces the Tokens / Components / Blocks design split.`,
+        fix: `Change the story \`title\` in \`${component.storyFile}\` to start with "Tokens/", "Components/", or "Blocks/".`
+      })
+    }
+    checkRequiredStoryArgs(rootDir, component, storyIssues)
+    issues.push(...storyIssues)
 
     const docAbs = resolveDocForComponent(rootDir, component, docsDir)
     if (!docAbs) {
@@ -850,7 +885,7 @@ export function checkProjectDocs(
       knownStoryIds,
       component.stories.map((story) => story.id)
     )
-    if (!result.ok || storyArgIssues.length > 0) {
+    if (!result.ok || storyIssues.length > 0) {
       failedDocs += 1
       issues.push(...result.issues)
     }
