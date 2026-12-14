@@ -8,21 +8,56 @@ import { Button } from "./Button";
 
 # Design Tokens
 
+Shared OKLCH colors, spacing, corner radii, control heights, and system font stacks.
+
+Every component reads from the semantic custom properties in `tokens/tokens.css`, which adapt automatically to light and dark modes via CSS `light-dark()`.
+
 <Story id="tokens-design-tokens--overview" />
 
-## Purpose
+## Installation
 
-Defines the shared light and dark OKLCH colors, spacing scale, corner radii, control heights, and system font stacks used across every component.
-
-## When Not to Use
-
-Avoid inventing one-off hex colors or arbitrary pixel radii inside feature code; add a semantic token to `tokens/tokens.css` and `tokens/tokens.json` instead.
+```bash
+npm install @example/ui
+```
 
 ## Composition
 
-Tokens are authored in `tokens/tokens.css` using CSS `light-dark()` so every surface, border, and foreground adapts automatically when the theme switches.
+Tokens are defined once in `tokens/tokens.css` (and mirrored as JSON in `tokens/tokens.json` for tooling and agents) and imported by `src/styles.css`.
 
-## Do / Don't
+## Usage
+
+Import the stylesheet once at your app entry point and reference semantic variables in component CSS:
+
+```css
+@import "@example/ui/styles.css";
+
+.card {
+  padding: var(--ds-space-4);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-surface);
+  color: var(--ds-fg);
+}
+```
+
+## Styling
+
+Avoid hardcoding raw hex values or one-off pixel radii in feature code; consume `--ds-*` tokens so theme switching and contrast guarantees remain intact.
+
+## Data Attributes
+
+### Tokens
+`:root`
+
+- `color-scheme: light dark`: Enables automatic `light-dark()` resolution on all semantic color tokens.
+
+## API Reference
+
+See `tokens/tokens.json` for the complete machine-readable token manifest.
+
+## Accessibility
+
+Every foreground and background pair (`--ds-fg` on `--ds-bg`/`--ds-surface`, `--ds-solid-fg` on `--ds-solid-bg`, `--ds-destructive-fg` on `--ds-destructive-bg`) meets WCAG AA 4.5:1 contrast in both light and dark modes.
 
 <Do caption="consume semantic tokens through component variants so light and dark themes stay balanced.">
   <Button variant="solid">Save</Button>
@@ -33,6 +68,6 @@ Tokens are authored in `tokens/tokens.css` using CSS `light-dark()` so every sur
   <Button style={{ background: "#000000", color: "#ffffff" }}>Hardcoded</Button>
 </Dont>
 
-## Accessibility
+### Tested Behavior
 
-Every foreground/background token pair maintains readable contrast in both light and dark modes, and `--ds-focus` provides a visible keyboard focus ring.
+- All token swatches and scales render cleanly in light and dark modes with zero axe-core contrast violations.

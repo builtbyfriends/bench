@@ -3,7 +3,6 @@ import { Component, createContext, createElement, isValidElement, useCallback, u
 import { Button } from "@ui-sdk/react/button";
 import { resolvePlaygroundTarget, resolveStoryExport } from "../csf.js";
 import { cx } from "./parts.js";
-import { MDX_DOC_SECTIONS } from "../doc-sections.js";
 import { CompositionTree } from "./CompositionTree.js";
 import { Playground } from "./Playground.js";
 import { ensureForcedStates, force, forcedStates, stateTarget } from "./forced-states.js";
@@ -112,12 +111,17 @@ function StoryEmbed({ id, states }) {
     const wide = story?.parameters.layout === "fullscreen";
     return (_jsxs("figure", { className: cx("bench-embed", wide && "bench-embed-wide"), "data-bench-story-embed": id, children: [_jsx("figcaption", { className: "bench-embed-name", children: item.entry.name }), story ? (_jsx(StateErrorBoundary, { storyId: id, children: _jsxs("div", { className: "bench-embed-states", children: [_jsxs("div", { className: "bench-embed-state", children: [_jsx("div", { ref: rest, className: "bench-embed-stage", "data-bench-stage": "", children: _jsx(story.Component, {}) }), shown.length > 0 ? _jsx("span", { className: "bench-embed-state-name", children: "Rest" }) : null] }), shown.map(({ name, state }) => (_jsxs("div", { className: "bench-embed-state", children: [_jsx(StateCopy, { story: story, state: state }), _jsx("span", { className: "bench-embed-state-name", children: name })] }, name)))] }) })) : (_jsxs("span", { className: "bench-muted", children: ["This export isn't a story bench can draw: ", item.entry.exportName] }))] }));
 }
-// At the end of Composition, bench renders the component hierarchy as a linked file tree and its props.
-function Composition({ component, slug, components, props }) {
-    return (_jsxs(_Fragment, { children: [_jsx(CompositionTree, { rootName: component.name, currentSlug: slug, nodes: component.composition ?? [], components: components }), _jsx(ComponentPropsTable, { entries: props })] }));
+// Bench renders the linked component file tree inside ## Composition and the extracted props table inside ## API Reference.
+function MdxH2({ children }) {
+    const ctx = useContext(DocPageContext);
+    if (ctx && children === "Composition") {
+        return (_jsxs(_Fragment, { children: [_jsx("h2", { children: children }), _jsx(CompositionTree, { rootName: ctx.component.name, currentSlug: ctx.slug, nodes: ctx.component.composition ?? [], components: ctx.components })] }));
+    }
+    if (ctx && children === "API Reference") {
+        return (_jsxs(_Fragment, { children: [_jsx("h2", { children: children }), _jsx(ComponentPropsTable, { entries: ctx.props })] }));
+    }
+    return _jsx("h2", { children: children });
 }
-// Bench's drawing goes at the end of Composition, right before the heading of the section after it.
-const AFTER_COMPOSITION = MDX_DOC_SECTIONS[MDX_DOC_SECTIONS.indexOf("Composition") + 1];
 function ComponentPropsTable({ entries }) {
     if (entries.length === 0) {
         return null;
@@ -175,13 +179,6 @@ function MdxPlayground({ args, controls, exclude, showState, children }) {
 function MdxH1({ children }) {
     const ctx = useContext(DocPageContext);
     return (_jsxs(_Fragment, { children: [_jsx("h1", { children: children }), ctx && !ctx.hasExplicitPlayground ? (_jsx(Playground, { target: ctx.playgroundTarget, props: ctx.props, decorators: ctx.decorators })) : null] }));
-}
-function MdxH2({ children }) {
-    const ctx = useContext(DocPageContext);
-    if (ctx && children === AFTER_COMPOSITION) {
-        return (_jsxs(_Fragment, { children: [_jsx(Composition, { component: ctx.component, slug: ctx.slug, components: ctx.components, props: ctx.props }), _jsx("h2", { children: children })] }));
-    }
-    return _jsx("h2", { children: children });
 }
 const MDX_COMPONENTS = {
     Playground: MdxPlayground,

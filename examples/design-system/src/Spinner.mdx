@@ -8,32 +8,64 @@ import { Spinner } from "./Spinner";
 
 # Spinner
 
+Indicate that a short, indeterminate action is in progress.
+
+Spinner renders an inline rotating indicator sized to match controls and text without shifting surrounding layout. For operations with measurable progress, use a progress bar instead.
+
 <Playground />
 
-## Purpose
+## Installation
 
-Signals that a short, indeterminate action is in progress without shifting surrounding layout.
-
-## When Not to Use
-
-For operations with known progress, use a progress bar. For full-page initial loads, prefer rendering cached state or a skeleton instead of a lone spinner.
+```bash
+npm install @example/ui
+```
 
 ## Composition
 
-Inherits `currentColor` from its parent control so it adapts automatically inside solid, secondary, ghost, and destructive buttons.
+Spinner is a standalone leaf component that inherits `currentColor` from its parent, so it adapts automatically inside any `Button` variant.
 
-## Do / Don't
+## Usage
 
-<Do caption="match the spinner size to the surrounding control or text.">
-  <Spinner size="sm" label="Saving" />
-  <Spinner size="md" label="Loading" />
-</Do>
+```tsx
+import { Spinner } from "@example/ui"
 
-<Dont caption="render multiple competing spinners for the same pending action.">
-  <Spinner size="md" label="Loading" />
-  <Spinner size="lg" label="Loading" />
-</Dont>
+function SavingIndicator() {
+  return <Spinner size="sm" label="Saving" />
+}
+```
+
+## Sizes
+
+Match `sm` (`12px`), `md` (`14px`), or `lg` (`16px`) to the surrounding control or line height.
+
+<Story id="components-spinner--sizes" />
+
+```tsx
+<Spinner size="sm" label="Small loading" />
+<Spinner size="md" label="Medium loading" />
+<Spinner size="lg" label="Large loading" />
+```
+
+## Styling
+
+Spinner uses `currentColor` for its ring and `--ds-radius-pill` for its geometry.
+
+## Data Attributes
+
+### Spinner
+`.ds-spinner`
+
+- `data-size`: Active spinner diameter (`"sm"` | `"md"` | `"lg"`).
+
+## API Reference
+
+Spinner accepts `size` and `label` as listed above.
 
 ## Accessibility
 
-Uses `role="status"` and an explicit `aria-label` so screen readers announce the pending state without moving keyboard focus.
+Renders with `role="status"` and an explicit `aria-label` (defaulting to `"Loading"`) so screen readers announce pending work without moving focus.
+
+### Tested Behavior
+
+- Renders with `role="status"` and an accessible name in light and dark modes.
+- Passes axe-core accessibility audits across all sizes.

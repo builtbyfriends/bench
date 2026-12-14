@@ -38,11 +38,11 @@ export function renderComponentDocTemplate(options) {
     if (format === "mdx") {
         lines.push(`import { ${importParts} } from "${importSpecifier}";`, "");
     }
-    lines.push(`# ${options.name}`, "");
+    lines.push(`# ${options.name}`, "", `TODO: One-line summary of what ${options.name} does.`, "", `TODO: 1–2 sentences explaining when to use ${options.name} and when a native element or simpler alternative is enough.`, "");
     if (format === "mdx") {
         lines.push("<Playground />", "");
     }
-    lines.push("## Purpose", "", `TODO: Write 1–2 direct sentences stating what ${options.name} does and the user problem it solves.`, "", "## When Not to Use", "", `TODO: Name the specific alternative component(s) to use instead of ${options.name} and why.`, "", "## Composition", "", `TODO: Say how ${options.name}'s parts go together and what changes them. Bench draws the parts and their sizes above this text, so don't list them.`, "", "## Do / Don't", "", `<Do caption="TODO: the right way to use ${options.name}.">`, `  <${options.name} />`, "</Do>", "", `<Dont caption="TODO: a real mistake people make with ${options.name}.">`, `  <${options.name} />`, "</Dont>", "", "## Accessibility", "", `TODO: Document required accessible name, keyboard keys, focus behavior, and ARIA state for ${options.name}.`, "");
+    lines.push("## Installation", "", "```bash", `npm install ${importSpecifier}`, "```", "", "## Composition", "", `TODO: Explain how ${options.name}'s parts fit together. Bench renders the linked component tree above this text, so don't draw an ASCII tree.`, "", "## Usage", "", "```tsx", `import { ${importParts} } from "${importSpecifier}"`, "", `function Example() {`, `  return <${options.name} />`, `}`, "```", "", "## Styling", "", `TODO: Document how to style ${options.name} with data attributes and CSS custom properties.`, "", "## Data Attributes", "", `### ${options.name}`, `\`[data-slot="${slug}"]\``, "", `- \`data-disabled\`: Present when ${options.name} is disabled.`, "", "## API Reference", "", `${options.name} accepts the props listed above.`, "", "## Accessibility", "", `TODO: Document required accessible name, keyboard keys, focus behavior, and ARIA state for ${options.name}.`, "", "### Tested Behavior", "", `- TODO: List key keyboard and assistive-technology behaviors verified for ${options.name}.`, "");
     if (format !== "mdx") {
         lines.push("## Stories", "", ...storyIds.map((storyId) => `- \`${storyId}\` — \`bench verify ${storyId}\``), "");
         lines.push(`<!-- Required sections: ${REQUIRED_DOC_SECTIONS.join(", ")} (slug: ${slug}) -->`, "");
@@ -135,19 +135,28 @@ function parseSections(content) {
     return sections;
 }
 function sectionFixHint(heading) {
-    if (heading === "Purpose") {
-        return "Add 1–2 direct sentences stating what the component does and the concrete UI problem it solves (read the component source first).";
+    switch (heading) {
+        case "Installation":
+            return "Show the package install command for this component.";
+        case "Composition":
+            return "Explain in prose how the component's parts fit together. Bench draws the linked component file tree automatically, so don't draw an ASCII tree.";
+        case "Usage":
+            return "Provide a minimal, runnable JSX usage snippet with real imports.";
+        case "Styling":
+            return "Document how to style states with data attributes and CSS custom properties.";
+        case "Data Attributes":
+            return "List the component's `data-slot` and state `data-*` attributes.";
+        case "API Reference":
+            return "Summarize accepted props; Bench renders the extracted Props table automatically.";
+        case "Purpose":
+            return "Add 1–2 direct sentences stating what the component does and the concrete UI problem it solves.";
+        case "When Not to Use":
+            return "Name the specific sibling component(s) to use instead and when to pick each.";
+        case "Do / Don't":
+            return 'Add a <Do caption="..."> and a <Dont caption="..."> holding live JSX of the component.';
+        case "Accessibility":
+            return "Document the required accessible name (label/aria-label), keyboard interactions (Tab/Enter/Space/Escape/arrows), focus management, and ARIA state attributes.";
     }
-    if (heading === "When Not to Use") {
-        return "Name the specific sibling component(s) to use instead (e.g., AlertDialog vs Dialog, native button vs Button) and when to pick each.";
-    }
-    if (heading === "Composition") {
-        return "Say in prose how the parts go together and what changes them. Bench draws the parts, their sizes and the props, so don't list them again.";
-    }
-    if (heading === "Do / Don't") {
-        return 'Add a <Do caption="..."> and a <Dont caption="..."> holding live JSX of the component: the right way to use it, and a real mistake. Bench draws each and shows its code.';
-    }
-    return "Document the required accessible name (label/aria-label), keyboard interactions (Tab/Enter/Space/Escape/arrows), focus management, and ARIA state attributes.";
 }
 function checkFrontmatter(file, content, issues) {
     if (extname(file).toLowerCase() !== ".mdx") {
@@ -179,16 +188,19 @@ function sectionHeadings(content) {
 function checkMdxStructure(file, content, issues) {
     const headings = sectionHeadings(content);
     const known = new Set(MDX_DOC_SECTIONS.map((heading) => heading.toLowerCase()));
+    const usageIndex = headings.findIndex((heading) => heading.toLowerCase() === "usage");
+    const stylingIndex = headings.findIndex((heading) => heading.toLowerCase() === "styling");
     const lastRequiredIndex = headings.reduce((last, heading, index) => (known.has(heading.toLowerCase()) ? index : last), -1);
     for (let index = 0; index < headings.length; index += 1) {
         const heading = headings[index];
-        if (heading && !known.has(heading.toLowerCase()) && index < lastRequiredIndex) {
+        const inFeatureSlot = usageIndex !== -1 && index > usageIndex && (stylingIndex === -1 || index < stylingIndex);
+        if (heading && !known.has(heading.toLowerCase()) && !inFeatureSlot && index < lastRequiredIndex) {
             issues.push({
                 file,
                 code: "UNKNOWN_SECTION",
                 section: heading,
-                message: `Section \`## ${heading}\` appears before the required template sections finish.`,
-                fix: `Place additional sections after \`## ${MDX_DOC_SECTIONS.at(-1)}\`, or move the text into one of: ${MDX_DOC_SECTIONS.join(", ")}.`
+                message: `Section \`## ${heading}\` appears outside the allowed feature-section slot (between \`## Usage\` and \`## Styling\`) or after \`## Accessibility\`.`,
+                fix: `Move \`## ${heading}\` between \`## Usage\` and \`## Styling\`, or after \`## ${MDX_DOC_SECTIONS.at(-1)}\`.`
             });
         }
     }
@@ -259,17 +271,6 @@ function checkMdxStructure(file, content, issues) {
 }
 function checkStoryEmbeds(file, content, issues) {
     const firstSection = content.search(/^##\s/m);
-    const embeds = [...content.matchAll(/<Story\s+[^>]*id=["']([^"']+)["']/g)];
-    for (const match of embeds) {
-        if (firstSection !== -1 && (match.index ?? 0) > firstSection) {
-            issues.push({
-                file,
-                code: "STORY_PLACEMENT",
-                message: `<Story id="${match[1]}" /> comes after the first section. The component leads the page.`,
-                fix: "Move every <Story> to right under the `# Title`, before `## Purpose`, or drop it: bench leads the page with the live component and its stories."
-            });
-        }
-    }
     const playgrounds = [...content.matchAll(/<Playground(?:\s|\/|>)/g)];
     for (const match of playgrounds) {
         if (firstSection !== -1 && (match.index ?? 0) > firstSection) {
@@ -277,7 +278,7 @@ function checkStoryEmbeds(file, content, issues) {
                 file,
                 code: "STORY_PLACEMENT",
                 message: "<Playground> comes after the first section. The props playground belongs at the top of the doc.",
-                fix: "Move <Playground /> right under the `# Title`, before `## Purpose`."
+                fix: "Move <Playground /> right under the `# Title` and intro, before `## Installation`."
             });
         }
     }

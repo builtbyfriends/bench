@@ -18,7 +18,6 @@ import type { PlaygroundTarget, ResolvedStory, StoryModuleValue, ViewerDecorator
 import type { ComponentEntry, StoryEntry } from "../manifest.ts"
 import type { ViewerPage } from "./pages.ts"
 import { cx } from "./parts.tsx"
-import { MDX_DOC_SECTIONS } from "../doc-sections.ts"
 import { CompositionTree } from "./CompositionTree.tsx"
 import { Playground } from "./Playground.tsx"
 import { ensureForcedStates, force, forcedStates, stateTarget } from "./forced-states.ts"
@@ -319,33 +318,32 @@ function StoryEmbed({ id, states }: { id: string; states: ReadonlyArray<Resolved
   )
 }
 
-// At the end of Composition, bench renders the component hierarchy as a linked file tree and its props.
-function Composition({
-  component,
-  slug,
-  components,
-  props
-}: {
-  component: ComponentEntry
-  slug: string
-  components: ReadonlyArray<ComponentEntry>
-  props: ComponentEntry["props"]
-}): ReactElement {
-  return (
-    <>
-      <CompositionTree
-        rootName={component.name}
-        currentSlug={slug}
-        nodes={component.composition ?? []}
-        components={components}
-      />
-      <ComponentPropsTable entries={props} />
-    </>
-  )
+// Bench renders the linked component file tree inside ## Composition and the extracted props table inside ## API Reference.
+function MdxH2({ children }: { children?: ReactNode }): ReactElement {
+  const ctx = useContext(DocPageContext)
+  if (ctx && children === "Composition") {
+    return (
+      <>
+        <h2>{children}</h2>
+        <CompositionTree
+          rootName={ctx.component.name}
+          currentSlug={ctx.slug}
+          nodes={ctx.component.composition ?? []}
+          components={ctx.components}
+        />
+      </>
+    )
+  }
+  if (ctx && children === "API Reference") {
+    return (
+      <>
+        <h2>{children}</h2>
+        <ComponentPropsTable entries={ctx.props} />
+      </>
+    )
+  }
+  return <h2>{children}</h2>
 }
-
-// Bench's drawing goes at the end of Composition, right before the heading of the section after it.
-const AFTER_COMPOSITION = MDX_DOC_SECTIONS[MDX_DOC_SECTIONS.indexOf("Composition") + 1]
 
 function ComponentPropsTable({ entries }: { entries: ComponentEntry["props"] }): ReactElement | null {
   if (entries.length === 0) {
@@ -485,24 +483,6 @@ function MdxH1({ children }: { children?: ReactNode }): ReactElement {
       ) : null}
     </>
   )
-}
-
-function MdxH2({ children }: { children?: ReactNode }): ReactElement {
-  const ctx = useContext(DocPageContext)
-  if (ctx && children === AFTER_COMPOSITION) {
-    return (
-      <>
-        <Composition
-          component={ctx.component}
-          slug={ctx.slug}
-          components={ctx.components}
-          props={ctx.props}
-        />
-        <h2>{children}</h2>
-      </>
-    )
-  }
-  return <h2>{children}</h2>
 }
 
 const MDX_COMPONENTS = {

@@ -1,8 +1,10 @@
-/** Every MDX doc opens with `# Title` and its <Story> embeds, then has exactly these sections, in this order, as `bench new` writes them. */
+/** Core section headings for Bench MDX component docs, following ui-sdk's doc format with <Playground /> at the top. */
 export const MDX_DOC_SECTIONS = [
-  "Purpose",
-  "When Not to Use",
+  "Installation",
   "Composition",
-  "Do / Don't",
+  "Usage",
+  "Styling",
+  "Data Attributes",
+  "API Reference",
   "Accessibility"
 ] as const

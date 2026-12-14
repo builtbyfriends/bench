@@ -8,21 +8,93 @@ import { Button } from "./Button";
 
 # Button
 
+Run an action, show that it's working, and communicate visual hierarchy.
+
+Button renders a native `<button>` with `type="button"` by default and layers semantic variants, sizes, and a loading state on top. For navigation between routes, use a native `<a>` link instead.
+
 <Playground />
 
-## Purpose
+## Installation
 
-Triggers a single immediate action such as submitting a form, confirming a dialog, or deleting an item.
-
-## When Not to Use
-
-Use a link (`<a>`) for navigation so middle-click, copy-link, and browser history keep working. Use a toggle or switch for persistent on/off settings.
+```bash
+npm install @example/ui
+```
 
 ## Composition
 
-Pairs a text label (`button-label`) with an optional leading `Spinner` when `loading` is set. While `loading` is true, the button is disabled and marks itself `aria-busy="true"`.
+Button pairs a text label (`button-label`) with an optional leading `Spinner` when `loading` is true.
 
-## Do / Don't
+## Usage
+
+Use `onClick` to run an action. `variant` defaults to `"secondary"` and `size` defaults to `"md"`.
+
+```tsx
+import { Button } from "@example/ui"
+
+function SaveButton() {
+  return (
+    <Button variant="solid" onClick={() => save()}>
+      Save changes
+    </Button>
+  )
+}
+```
+
+## Variants
+
+Choose a variant that matches the weight of the action: `solid` for the single primary action in a view, `secondary` for standard actions, `ghost` for low-emphasis toolbar actions, and `destructive` for irreversible removal.
+
+<Story id="components-button--variants" />
+
+```tsx
+<Button variant="solid">Solid</Button>
+<Button variant="secondary">Secondary</Button>
+<Button variant="ghost">Ghost</Button>
+<Button variant="destructive">Delete</Button>
+```
+
+## Sizes
+
+Use `sm` (`28px`) in dense toolbars, `md` (`34px`, default) for most forms and dialogs, and `lg` (`40px`) for prominent calls to action.
+
+<Story id="components-button--sizes" />
+
+```tsx
+<Button variant="solid" size="sm">Small</Button>
+<Button variant="solid" size="md">Medium</Button>
+<Button variant="solid" size="lg">Large</Button>
+```
+
+## Loading and Disabled
+
+Set `loading` while an async request is in flight: the button displays a `Spinner`, sets `aria-busy="true"`, and disables duplicate presses. Set `disabled` when an action is unavailable.
+
+<Story id="components-button--states" />
+
+```tsx
+<Button variant="solid" loading>Saving</Button>
+<Button variant="secondary" disabled>Disabled</Button>
+```
+
+## Styling
+
+Button consumes the semantic tokens in `tokens/tokens.css` (`--ds-solid-bg`, `--ds-surface`, `--ds-destructive-bg`, `--ds-border`, `--ds-control-*`, `--ds-radius-*`) and adapts automatically in light and dark modes via CSS `light-dark()`.
+
+## Data Attributes
+
+### Button
+`[data-slot="button-label"]`
+
+- `data-variant`: Active visual variant (`"solid"` | `"secondary"` | `"ghost"` | `"destructive"`).
+- `data-size`: Active control height (`"sm"` | `"md"` | `"lg"`).
+
+## API Reference
+
+Button accepts all native `<button>` attributes plus the options listed above.
+
+## Accessibility
+
+Give every button a clear text label (or an `aria-label` when icon-only). Native `<button>` semantics ensure keyboard focus order, `Enter`, and `Space` activation work out of the box.
 
 <Do caption="use one solid button for the primary action beside a secondary cancel.">
   <Button variant="solid">Create project</Button>
@@ -34,14 +106,8 @@ Pairs a text label (`button-label`) with an optional leading `Spinner` when `loa
   <Button variant="solid">Cancel</Button>
 </Dont>
 
-<Do caption="reserve destructive for irreversible removal actions.">
-  <Button variant="destructive">Delete project</Button>
-</Do>
+### Tested Behavior
 
-<Dont caption="use destructive to draw attention to a non-destructive upgrade.">
-  <Button variant="destructive">Upgrade plan</Button>
-</Dont>
-
-## Accessibility
-
-Renders a native `<button type="button">` so keyboard focus order, `Enter`, and `Space` activation work by default, and `:focus-visible` renders a high-contrast focus ring.
+- Renders cleanly in light and dark modes with zero console or runtime errors.
+- Meets WCAG AA 4.5:1 color contrast across every variant (`solid`, `secondary`, `ghost`, `destructive`).
+- Sets `disabled` and `aria-busy="true"` while `loading` is active.

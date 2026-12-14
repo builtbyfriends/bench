@@ -1,3 +1,3 @@
-/** Every MDX doc opens with `# Title` and its <Story> embeds, then has exactly these sections, in this order, as `bench new` writes them. */
-export declare const MDX_DOC_SECTIONS: readonly ["Purpose", "When Not to Use", "Composition", "Do / Don't", "Accessibility"];
+/** Core section headings for Bench MDX component docs, following ui-sdk's doc format with <Playground /> at the top. */
+export declare const MDX_DOC_SECTIONS: readonly ["Installation", "Composition", "Usage", "Styling", "Data Attributes", "API Reference", "Accessibility"];
 //# sourceMappingURL=doc-sections.d.ts.map

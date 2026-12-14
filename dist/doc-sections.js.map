@@ -1,1 +1,1 @@
-{"version":3,"file":"doc-sections.js","sourceRoot":"","sources":["../src/doc-sections.ts"],"names":[],"mappings":"AAAA,6IAA6I;AAC7I,MAAM,CAAC,MAAM,gBAAgB,GAAG;IAC9B,SAAS;IACT,iBAAiB;IACjB,aAAa;IACb,YAAY;IACZ,eAAe;CACP,CAAA"}
+{"version":3,"file":"doc-sections.js","sourceRoot":"","sources":["../src/doc-sections.ts"],"names":[],"mappings":"AAAA,wHAAwH;AACxH,MAAM,CAAC,MAAM,gBAAgB,GAAG;IAC9B,cAAc;IACd,aAAa;IACb,OAAO;IACP,SAAS;IACT,iBAAiB;IACjB,eAAe;IACf,eAAe;CACP,CAAA"}
