@@ -8,7 +8,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState
 } from "react"
 import type { ComponentType, ErrorInfo, ReactElement, ReactNode } from "react"
@@ -20,8 +19,6 @@ import type { ViewerPage } from "./pages.ts"
 import { cx } from "./parts.tsx"
 import { CompositionTree } from "./CompositionTree.tsx"
 import { Playground } from "./Playground.tsx"
-import { ensureForcedStates, force, forcedStates, stateTarget } from "./forced-states.ts"
-import type { ForcedState } from "./forced-states.ts"
 
 export function componentRouteSlug(component: ComponentEntry): string {
   return component.title
@@ -250,34 +247,9 @@ export type DocModuleLoader = () => Promise<{ default: MdxContent }>
 
 const docModuleCache = new Map<string, MdxContent>()
 
-// One copy of a story forced into a state, so hover, focus and the rest show side by side.
-function StateCopy({ story, state }: { story: ResolvedStory; state: ForcedState }): ReactElement {
-  const stage = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const target = stage.current ? stateTarget(stage.current) : null
-    if (stage.current && target) {
-      force(target, stage.current, state)
-    }
-  })
-  return (
-    <div ref={stage} className="bench-embed-stage" data-bench-stage="" inert>
-      <story.Component />
-    </div>
-  )
-}
-
 function StoryEmbed({ id, states }: { id: string; states: ReadonlyArray<ResolvedStateItem> }): ReactElement {
   const item = states.find((state) => state.entry.id === id)
-  const rest = useRef<HTMLDivElement>(null)
-  const [control, setControl] = useState<HTMLElement | null>(null)
   const story = item?.resolved
-  const drawStates = story?.parameters.states !== false
-  useLayoutEffect(() => {
-    if (drawStates && rest.current) {
-      ensureForcedStates()
-      setControl(stateTarget(rest.current))
-    }
-  }, [drawStates])
   if (!item) {
     return (
       <pre role="alert" className="bench-error">
@@ -285,28 +257,13 @@ function StoryEmbed({ id, states }: { id: string; states: ReadonlyArray<Resolved
       </pre>
     )
   }
-  const shown = control
-    ? forcedStates.filter(({ state }) => state !== "disabled" || "disabled" in control)
-    : []
   const wide = story?.parameters.layout === "fullscreen"
   return (
     <figure className={cx("bench-embed", wide && "bench-embed-wide")} data-bench-story-embed={id}>
-      <figcaption className="bench-embed-name">{item.entry.name}</figcaption>
       {story ? (
         <StateErrorBoundary storyId={id}>
-          <div className="bench-embed-states">
-            <div className="bench-embed-state">
-              <div ref={rest} className="bench-embed-stage" data-bench-stage="">
-                <story.Component />
-              </div>
-              {shown.length > 0 ? <span className="bench-embed-state-name">Rest</span> : null}
-            </div>
-            {shown.map(({ name, state }) => (
-              <div key={name} className="bench-embed-state">
-                <StateCopy story={story} state={state} />
-                <span className="bench-embed-state-name">{name}</span>
-              </div>
-            ))}
+          <div className="bench-embed-stage" data-bench-stage="">
+            <story.Component />
           </div>
         </StateErrorBoundary>
       ) : (

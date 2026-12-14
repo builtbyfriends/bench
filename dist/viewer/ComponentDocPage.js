@@ -1,11 +1,10 @@
 import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
-import { Component, createContext, createElement, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Component, createContext, createElement, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { resolvePlaygroundTarget, resolveStoryExport } from "../csf.js";
 import { cx } from "./parts.js";
 import { CompositionTree } from "./CompositionTree.js";
 import { Playground } from "./Playground.js";
-import { ensureForcedStates, force, forcedStates, stateTarget } from "./forced-states.js";
 export function componentRouteSlug(component) {
     return component.title
         .trim()
@@ -79,37 +78,14 @@ function Example({ children, decorators }) {
     return (_jsx("div", { className: "bench-verdict-stage", "data-bench-stage": "", children: _jsx(StateErrorBoundary, { storyId: "example", children: drawn() }) }));
 }
 const docModuleCache = new Map();
-// One copy of a story forced into a state, so hover, focus and the rest show side by side.
-function StateCopy({ story, state }) {
-    const stage = useRef(null);
-    useLayoutEffect(() => {
-        const target = stage.current ? stateTarget(stage.current) : null;
-        if (stage.current && target) {
-            force(target, stage.current, state);
-        }
-    });
-    return (_jsx("div", { ref: stage, className: "bench-embed-stage", "data-bench-stage": "", inert: true, children: _jsx(story.Component, {}) }));
-}
 function StoryEmbed({ id, states }) {
     const item = states.find((state) => state.entry.id === id);
-    const rest = useRef(null);
-    const [control, setControl] = useState(null);
     const story = item?.resolved;
-    const drawStates = story?.parameters.states !== false;
-    useLayoutEffect(() => {
-        if (drawStates && rest.current) {
-            ensureForcedStates();
-            setControl(stateTarget(rest.current));
-        }
-    }, [drawStates]);
     if (!item) {
         return (_jsxs("pre", { role: "alert", className: "bench-error", children: ["No story with id ", id] }));
     }
-    const shown = control
-        ? forcedStates.filter(({ state }) => state !== "disabled" || "disabled" in control)
-        : [];
     const wide = story?.parameters.layout === "fullscreen";
-    return (_jsxs("figure", { className: cx("bench-embed", wide && "bench-embed-wide"), "data-bench-story-embed": id, children: [_jsx("figcaption", { className: "bench-embed-name", children: item.entry.name }), story ? (_jsx(StateErrorBoundary, { storyId: id, children: _jsxs("div", { className: "bench-embed-states", children: [_jsxs("div", { className: "bench-embed-state", children: [_jsx("div", { ref: rest, className: "bench-embed-stage", "data-bench-stage": "", children: _jsx(story.Component, {}) }), shown.length > 0 ? _jsx("span", { className: "bench-embed-state-name", children: "Rest" }) : null] }), shown.map(({ name, state }) => (_jsxs("div", { className: "bench-embed-state", children: [_jsx(StateCopy, { story: story, state: state }), _jsx("span", { className: "bench-embed-state-name", children: name })] }, name)))] }) })) : (_jsxs("span", { className: "bench-muted", children: ["This export isn't a story bench can draw: ", item.entry.exportName] }))] }));
+    return (_jsx("figure", { className: cx("bench-embed", wide && "bench-embed-wide"), "data-bench-story-embed": id, children: story ? (_jsx(StateErrorBoundary, { storyId: id, children: _jsx("div", { className: "bench-embed-stage", "data-bench-stage": "", children: _jsx(story.Component, {}) }) })) : (_jsxs("span", { className: "bench-muted", children: ["This export isn't a story bench can draw: ", item.entry.exportName] })) }));
 }
 // Bench renders the linked component file tree inside ## Composition and the extracted props table inside ## API Reference.
 function MdxH2({ children }) {

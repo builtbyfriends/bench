@@ -604,8 +604,10 @@ body,
     display: flex;
     align-items: center;
     min-block-size: 40px;
-    max-width: 100%;
+    max-width: calc(100% + 12px);
     min-width: 0;
+    padding: 6px;
+    margin: -6px;
     overflow-x: auto;
   }
 
@@ -744,6 +746,8 @@ body,
     align-items: center;
     gap: var(--bench-space-2);
     min-block-size: 40px;
+    padding: 6px;
+    margin: -6px;
   }
 
   .bench-verdict-stage > * {
