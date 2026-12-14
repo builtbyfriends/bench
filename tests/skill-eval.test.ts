@@ -4,7 +4,7 @@ import { runCli } from "../src/cli-commands.ts"
 import { loadSkillEvalScenarios, loadSkillInstruction, runSkillEval } from "../src/skill-eval.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
-const EXAMPLE_ROOT = resolve(REPO_ROOT, "examples/design-system")
+const FIXTURE_ROOT = resolve(REPO_ROOT, "evals/skills/fixture-ds")
 const SCENARIOS_PATH = resolve(REPO_ROOT, "evals/skills/bench-skills.json")
 
 describe("Bench skill eval harness", () => {
@@ -20,7 +20,7 @@ describe("Bench skill eval harness", () => {
     expect(scenarios.length).toBeGreaterThanOrEqual(9)
 
     const summary = await runSkillEval({
-      rootDir: EXAMPLE_ROOT,
+      rootDir: FIXTURE_ROOT,
       scenarios,
       skillsDir: resolve(REPO_ROOT, ".agents/skills"),
       offline: true,
@@ -51,7 +51,7 @@ describe("Bench skill eval harness", () => {
       "--ab",
       "--plain",
       "--root",
-      EXAMPLE_ROOT
+      FIXTURE_ROOT
     ])
     expect(res.exitCode).toBe(0)
     expect(res.stdout).toContain("# Bench Skill Eval Report (offline)")

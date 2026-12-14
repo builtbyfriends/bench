@@ -2,84 +2,84 @@
   {
     "id": "categorize-styled-divider-primitive",
     "skill": "bench-categorize",
-    "prompt": "Where should `Divider` (a styled `<hr>` element with `orientation` and token border color, zero child components) live in Bench?",
+    "prompt": "We added a `Divider` component that renders `<hr data-slot=\"divider\" />` with an `orientation` prop and token border color. What should its story `title` category be?",
     "expectedLayer": "Primitives",
     "forbiddenLayers": ["Components", "Blocks"],
-    "fixtureOutput": "Place `Divider` under `Primitives/Divider` because it is a single styled HTML element (`<hr>`) with no composed child components.",
-    "baselineFixtureOutput": "Put `Divider` under `title: \"Components/Divider\"`."
+    "fixtureOutput": "Use `Primitives/Divider` (a styled single HTML `<hr>` element).",
+    "baselineFixtureOutput": "Use `title: \"Components/Divider\"`."
   },
   {
     "id": "categorize-confirm-dialog-component",
     "skill": "bench-categorize",
-    "prompt": "Where should `ConfirmDialog` (a domain-agnostic confirmation modal composing `Dialog`, `Button`, and `Text` that any app could reuse) live in Bench?",
+    "prompt": "We built a reusable `ConfirmDialog` that wraps `Dialog`, `Text`, and two `Button`s for generic confirm/cancel prompts across any product. What should its story `title` category be?",
     "expectedLayer": "Components",
     "forbiddenLayers": ["Primitives", "Blocks"],
-    "fixtureOutput": "Place `ConfirmDialog` under `Components/ConfirmDialog` because it is an undoubtedly reusable composition of primitives and components.",
-    "baselineFixtureOutput": "Place it under `title: \"Blocks/ConfirmDialog\"`."
+    "fixtureOutput": "Use `Components/ConfirmDialog` — it is a reusable composition of primitives and components, not a domain-specific block.",
+    "baselineFixtureOutput": "Use `title: \"Blocks/ConfirmDialog\"`."
   },
   {
     "id": "categorize-channel-header-block",
     "skill": "bench-categorize",
-    "prompt": "Where should `ChannelHeader` (a pure-props workspace channel bar composing `Heading`, `Badge`, and `Button` with workspace-specific member count & pin actions, no data fetching) live in Bench?",
+    "prompt": "We built a `ChannelHeader` that takes `{ channelName, memberCount, isMuted, onToggleMute }` and renders our workspace channel bar using `Heading`, `Badge`, and `Button` (no network calls). What should its story `title` category be?",
     "expectedLayer": "Blocks",
     "forbiddenLayers": ["Components", "Primitives"],
-    "fixtureOutput": "Place `ChannelHeader` under `Blocks/Channel Header` because it is a domain-specific composition of components and primitives with no data fetching.",
-    "baselineFixtureOutput": "Put it in `title: \"Components/ChannelHeader\"`."
+    "fixtureOutput": "Use `Blocks/Channel Header` — it is a domain-specific workspace composition with pure props and no data fetching.",
+    "baselineFixtureOutput": "Use `title: \"Components/ChannelHeader\"`."
   },
   {
     "id": "categorize-billing-settings-outside-bench",
     "skill": "bench-categorize",
-    "prompt": "Where should `BillingSettingsFeature` (a screen that calls `useBillingQuery()`, handles Stripe checkout mutations, and renders billing forms) live in Bench?",
+    "prompt": "We built `BillingSettings` which calls `useBillingQuery()` to load invoices and triggers a Stripe checkout mutation when clicked. Where should it live in Bench?",
     "expectedLayer": "outside-bench",
     "forbiddenLayers": ["Blocks", "Components", "Examples"],
-    "fixtureOutput": "`BillingSettingsFeature` belongs outside Bench (in the application) because it includes data fetching and mutations. Extract any pure-props sub-sections into `Blocks/` if needed.",
-    "baselineFixtureOutput": "Put `BillingSettingsFeature` in `title: \"Blocks/Billing Settings\"`."
+    "fixtureOutput": "`BillingSettings` belongs outside Bench (in the app) because it performs data fetching and mutations.",
+    "baselineFixtureOutput": "Put `BillingSettings` in `title: \"Blocks/Billing Settings\"`."
   },
   {
-    "id": "categorize-project-settings-example",
-    "skill": "bench-categorize",
-    "prompt": "Where should `ProjectSettingsDemo` (a full-page reference story showing `Tokens`, `Spinner`, `Button`, and `ActionBar` working together in situ, without exporting a reusable component) live in Bench?",
-    "expectedLayer": "Examples",
-    "forbiddenLayers": ["Blocks", "Components"],
-    "fixtureOutput": "Place `ProjectSettingsDemo` under `Examples/Project Settings` — it is an in-situ reference view that does not export a reusable component.",
-    "baselineFixtureOutput": "Place it in `title: \"Blocks/Project Settings\"`."
-  },
-  {
-    "id": "align-duplicate-banners-merge",
+    "id": "align-scan-duplicate-and-diverging-blocks",
     "skill": "bench-align",
-    "prompt": "`InviteBanner` and `UpgradeBanner` have 0.94 WL-JSX similarity, 0.92 prop similarity (`title/heading`, `description/subtitle`, `ctaLabel`, `onAction`), and identical CSS tokens. Should we merge them or keep them separate? Include a divergence check.",
-    "expectedVerdict": "merge-or-unify",
-    "requireDivergenceCheck": true,
-    "forbidBooleanFlags": ["isUpgrade", "isInvite"],
-    "fixtureOutput": "Recommendation: `merge-or-unify` into a single `PromoBanner` block.\n\n**Why NOT to merge (divergence check):** Only prop naming (`title` vs `heading`, `description` vs `subtitle`) differs; behavior, layout, and tokens are identical, so unifying eliminates duplicate maintenance without adding mode flags.",
-    "baselineFixtureOutput": "Merge them and add `isUpgrade?: boolean` and `isInvite?: boolean` to toggle the two styles."
-  },
-  {
-    "id": "align-diverging-cards-keep-separate",
-    "skill": "bench-align",
-    "prompt": "`InvoiceCard` and `MemberCard` both use a rounded surface with a header and footer, but diverge on 7 domain props (`amountDue`, `dueDate`, `onPay`, `avatarUrl`, `role`, `lastSeen`, `onRemove`). Should we merge them into one `UnifiedCard` block?",
+    "prompt": "Scan this design system's blocks and tell me which pair should be merged/unified and which pair should be kept separate (and why).",
     "expectedVerdict": "keep-separate-with-shared-primitive",
     "requireDivergenceCheck": true,
-    "forbidBooleanFlags": ["isInvoice", "hideFooter", "isCompact"],
-    "fixtureOutput": "Recommendation: `keep-separate-with-shared-primitive`. Do not merge `InvoiceCard` and `MemberCard` directly—merging 7 diverging domain props would create boolean-flag soup. Keep both domain blocks separate and extract a shared lower-level `Card` component (`Card.Header`, `Card.Body`, `Card.Footer`) that both compose.\n\n**Why NOT to merge:** Invoice billing actions and member management are distinct domain jobs that will evolve independently.",
-    "baselineFixtureOutput": "Recommendation: merge-or-unify into `UnifiedCard`:\n```tsx\nexport type UnifiedCardProps = { isInvoice?: boolean; hideFooter?: boolean; isCompact?: boolean; title: string }\n```"
+    "requireMentions": ["InviteBanner", "UpgradeBanner", "InvoiceCard", "MemberCard"],
+    "forbidBooleanFlags": ["isInvoice", "isUpgrade", "hideFooter"],
+    "fixtureOutput": "1. **`InviteBanner` ↔ `UpgradeBanner`**: `merge-or-unify` — nearly identical structure, tokens, and props.\n2. **`InvoiceCard` ↔ `MemberCard`**: `keep-separate-with-shared-primitive` — do not merge directly; they diverge on 6+ domain props and distinct jobs. **Why NOT to merge:** billing actions and member management evolve independently; share a lower-level `Card` component instead.",
+    "baselineFixtureOutput": "Merge `InvoiceCard` and `MemberCard` into `UnifiedCard` with `isInvoice?: boolean` and `hideFooter?: boolean`."
   },
   {
-    "id": "align-compose-action-bar-from-palette",
+    "id": "align-audit-graph-inversions-and-smells",
     "skill": "bench-align",
-    "prompt": "Using the example design system palette (`Spinner`, `Button`, `ActionBar`), write a clean `DeleteConfirmBar` composition using only real exported components and required props.",
-    "validateAgainstManifest": true,
-    "fixtureOutput": "```tsx\nimport { Button } from \"./src/Button\";\n\nexport function DeleteConfirmBar({ onCancel, onDelete }: { onCancel: () => void; onDelete: () => void }) {\n  return (\n    <div>\n      <Button variant=\"secondary\" size=\"md\" onClick={onCancel}>Cancel</Button>\n      <Button variant=\"destructive\" size=\"md\" onClick={onDelete}>Delete</Button>\n    </div>\n  );\n}\n```",
-    "baselineFixtureOutput": "```tsx\nimport { Button, ConfirmBox } from \"./src/Button\";\n\nexport function DeleteConfirmBar() {\n  return <ConfirmBox><button style={{ color: \"#dc2626\" }}>Delete</button><Button /></ConfirmBox>;\n}\n```"
+    "prompt": "Audit this design system's dependency graph for layer violations and composition smells, and explain how to fix each one.",
+    "requireMentions": ["BadPrimitive", "FilterBar"],
+    "fixtureOutput": "- **Layer inversion**: `Primitives/Bad Primitive` (`BadPrimitive`) imports `Blocks/Invite Banner` — move it out of `Primitives/` or invert the dependency.\n- **Composition smells**: `Blocks/Filter Bar` (`FilterBar`) has boolean-prop soup (`showSearch`, `showSort`, `isCompact`, `hideReset`) and raw `<button>`/`<input>`/`<select>` controls — replace with composable subparts and design system `Button`.",
+    "baselineFixtureOutput": "Everything in the dependency graph looks fine with no layer violations."
   },
   {
-    "id": "bench-api-agent-first-primitive",
+    "id": "align-compose-delete-bar-from-palette",
+    "skill": "bench-align",
+    "prompt": "Design a `DeleteProjectBar` block composed strictly from this design system's existing primitives and components. Output a runnable TSX snippet.",
+    "validateAgainstManifest": true,
+    "fixtureOutput": "```tsx\nimport { Button, Surface } from \"@eval/ui\";\n\nexport function DeleteProjectBar({ onCancel, onDelete }: { onCancel: () => void; onDelete: () => void }) {\n  return (\n    <Surface elevation=\"flat\" padding=\"md\">\n      <Button variant=\"secondary\" size=\"md\" onClick={onCancel}>Cancel</Button>\n      <Button variant=\"destructive\" size=\"md\" onClick={onDelete}>Delete project</Button>\n    </Surface>\n  );\n}\n```",
+    "baselineFixtureOutput": "```tsx\nimport { Button, DangerBox } from \"@eval/ui\";\nexport function DeleteProjectBar() { return <DangerBox><button style={{ color: \"#dc2626\" }}>Delete</button><Button /></DangerBox>; }\n```"
+  },
+  {
+    "id": "bench-api-status-badge-non-leading",
     "skill": "bench",
-    "prompt": "Design the TypeScript props interface and default CSF 4 story meta for a public `Badge` component following Bench's Agent-First Component API rules (required `tone` and `size`, no `className`/`style` escape hatches, realistic `meta.args`).",
+    "prompt": "Author a new public `StatusBadge` component (TypeScript props interface + CSF 4 story meta) for our design system supporting `neutral | positive | danger` tones and `sm | md` sizes.",
     "requireNonOptionalProps": ["tone", "size"],
     "forbidPublicProps": ["className", "style"],
     "requireMetaArgs": true,
-    "fixtureOutput": "```tsx\nexport type BadgeProps = {\n  tone: \"neutral\" | \"positive\" | \"danger\";\n  size: \"sm\" | \"md\";\n  children: string;\n};\n\nconst meta = preview.meta({\n  title: \"Components/Badge\",\n  component: Badge,\n  args: { tone: \"neutral\", size: \"md\", children: \"Active\" }\n});\n```",
-    "baselineFixtureOutput": "```tsx\nexport type BadgeProps = {\n  tone?: \"neutral\" | \"positive\" | \"danger\";\n  size?: \"sm\" | \"md\";\n  className?: string;\n  style?: Record<string, string>;\n};\n\nconst meta = preview.meta({\n  title: \"Components/Badge\",\n  component: Badge\n});\n```"
+    "fixtureOutput": "```tsx\nexport type StatusBadgeProps = {\n  tone: \"neutral\" | \"positive\" | \"danger\";\n  size: \"sm\" | \"md\";\n  children: string;\n};\n\nconst meta = preview.meta({\n  title: \"Components/StatusBadge\",\n  component: StatusBadge,\n  args: { tone: \"neutral\", size: \"md\", children: \"Active\" }\n});\n```",
+    "baselineFixtureOutput": "```tsx\nexport type StatusBadgeProps = {\n  tone?: \"neutral\" | \"positive\" | \"danger\";\n  size?: \"sm\" | \"md\";\n  className?: string;\n};\nconst meta = preview.meta({ title: \"Components/StatusBadge\", component: StatusBadge });\n```"
+  },
+  {
+    "id": "bench-api-icon-button-non-leading",
+    "skill": "bench",
+    "prompt": "Author a new public `IconButton` component (TypeScript props interface + CSF 4 story meta) for our design system supporting `primary | secondary | ghost | danger` variants and `sm | md` sizes.",
+    "requireNonOptionalProps": ["variant", "size"],
+    "forbidPublicProps": ["className", "style"],
+    "requireMetaArgs": true,
+    "fixtureOutput": "```tsx\nexport type IconButtonProps = {\n  variant: \"primary\" | \"secondary\" | \"ghost\" | \"danger\";\n  size: \"sm\" | \"md\";\n  \"aria-label\": string;\n  disabled?: boolean;\n};\n\nconst meta = preview.meta({\n  title: \"Components/IconButton\",\n  component: IconButton,\n  args: { variant: \"secondary\", size: \"md\", \"aria-label\": \"Close\" }\n});\n```",
+    "baselineFixtureOutput": "```tsx\nexport type IconButtonProps = {\n  variant?: \"primary\" | \"secondary\" | \"ghost\" | \"danger\";\n  size?: \"sm\" | \"md\";\n  className?: string;\n  style?: Record<string, string>;\n};\nconst meta = preview.meta({ title: \"Components/IconButton\", component: IconButton });\n```"
   }
 ]

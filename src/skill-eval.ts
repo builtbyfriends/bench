@@ -45,6 +45,8 @@ export type SkillEvalScenario = {
   forbidPublicProps?: ReadonlyArray<string> | undefined
   /** Require meta.args in proposed story code. */
   requireMetaArgs?: boolean | undefined
+  /** Substrings (case-insensitive) that must appear in the final answer (e.g., discovered component names). */
+  requireMentions?: ReadonlyArray<string> | undefined
   /** Known-good output for deterministic --offline verification. */
   fixtureOutput?: string | undefined
   /** Plausible bad output for baseline/negative testing. */
@@ -57,7 +59,9 @@ export type SkillEvalScore = {
   passed: boolean
   failures: ReadonlyArray<string>
   toolCalls: number
+  toolsUsed: ReadonlyArray<string>
   tokens: number
+  output: string
 }
 
 export type SkillEvalSummary = {
@@ -116,6 +120,7 @@ const skillScenarioSchema = z.object({
   requireNonOptionalProps: z.array(z.string()).optional(),
   forbidPublicProps: z.array(z.string()).optional(),
   requireMetaArgs: z.boolean().optional(),
+  requireMentions: z.array(z.string()).optional(),
   fixtureOutput: z.string().optional(),
   baselineFixtureOutput: z.string().optional()
 })
@@ -153,13 +158,16 @@ function extractCodeBlocks(text: string): string {
 
 function matchesExpectedLayer(text: string, expected: NonNullable<SkillEvalScenario["expectedLayer"]>): boolean {
   const lower = text.toLowerCase()
+  const plain = text.replaceAll(/[*_`]/g, "")
   if (expected === "outside-bench") {
     return (
-      /\boutside\s+bench\b/i.test(text) ||
-      /\bnot\s+in\s+bench\b/i.test(text) ||
-      /\bdo\s+not\s+put\b.*\bbench\b/i.test(text) ||
-      /\bbelongs?\s+in\s+(?:the\s+)?app(?:lication)?\b/i.test(text) ||
-      /\bapp\s+feature\b/i.test(text)
+      /\boutside\s+bench\b/i.test(plain) ||
+      /\bnot\s+(?:in\s+)?bench\b/i.test(plain) ||
+      /\bdoes\s+not\s+belong\s+in\s+bench\b/i.test(plain) ||
+      /\bshould\s+not\s+(?:be|live)\s+in\s+bench\b/i.test(plain) ||
+      /\bdo\s+not\s+put\b.*\bbench\b/i.test(plain) ||
+      /\bbelongs?\s+in\s+(?:the\s+)?app(?:lication)?\b/i.test(plain) ||
+      /\bapp\s+feature\b/i.test(plain)
     )
   }
   const layerLower = expected.toLowerCase()
@@ -175,11 +183,19 @@ function matchesExpectedLayer(text: string, expected: NonNullable<SkillEvalScena
 
 function matchesForbiddenLayerRecommendation(text: string, forbidden: string): boolean {
   const escaped = forbidden.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  // Strip negated clauses like "not in Blocks", "rather than Blocks", "instead of Blocks", "never in Blocks".
+  const sanitized = text.replace(
+    new RegExp(
+      `\\b(?:not|never|avoid|rather\\s+than|instead\\s+of|unlike|vs\\.?|versus)\\s+(?:in\\s+|under\\s+|a\\s+)?[\`"']*${escaped}(?:\\/[\\w\\s-]+)?[\`"']*`,
+      "gi"
+    ),
+    ""
+  )
   return (
-    new RegExp(`(?:title|layer|category|destination|belongs?\\s+in|place\\s+in|put\\s+in)[:\\s*\`"]+${escaped}(?:\\/|\\b)`, "i").test(
-      text
-    ) ||
-    new RegExp(`title:\\s*["']${escaped}\\/`, "i").test(text)
+    new RegExp(
+      `(?:title|layer|category|destination|belongs?\\s+in|place\\s+(?:it\\s+)?in|put\\s+(?:it\\s+)?in)[:\\s*\`"]+${escaped}(?:\\/|\\b)`,
+      "i"
+    ).test(sanitized) || new RegExp(`title:\\s*["']${escaped}\\/`, "i").test(sanitized)
   )
 }
 
@@ -249,6 +265,7 @@ export function scoreSkillResponse(options: {
   output: string
   packageName?: string | undefined
   toolCalls?: number | undefined
+  toolsUsed?: ReadonlyArray<string> | undefined
   tokens?: number | undefined
 }): SkillEvalScore {
   const { scenario, output } = options
@@ -312,6 +329,12 @@ export function scoreSkillResponse(options: {
     }
   }
 
+  for (const mention of scenario.requireMentions ?? []) {
+    if (!output.toLowerCase().includes(mention.toLowerCase())) {
+      failures.push(`Expected response to mention "${mention}".`)
+    }
+  }
+
   if (scenario.validateAgainstManifest) {
     if (!code.trim()) {
       failures.push("Expected a TSX composition code block to validate against the manifest, but none was provided.")
@@ -336,7 +359,9 @@ export function scoreSkillResponse(options: {
     passed: failures.length === 0,
     failures,
     toolCalls: options.toolCalls ?? 0,
-    tokens: options.tokens ?? 0
+    toolsUsed: options.toolsUsed ?? [],
+    tokens: options.tokens ?? 0,
+    output
   }
 }
 
@@ -439,15 +464,17 @@ async function runLiveScenario(options: {
   gatewayUrl: string
   apiKey: string
   maxToolTurns: number
-}): Promise<{ output: string; toolCalls: number; tokens: number }> {
+}): Promise<{ output: string; toolCalls: number; toolsUsed: Array<string>; tokens: number }> {
   const messages: Array<Record<string, unknown>> = [
     { role: "system", content: options.systemPrompt },
     { role: "user", content: options.scenario.prompt }
   ]
   let toolCalls = 0
+  const toolsUsed: Array<string> = []
   let tokens = 0
 
-  for (let turn = 0; turn < options.maxToolTurns; turn += 1) {
+  for (let turn = 0; turn <= options.maxToolTurns; turn += 1) {
+    const isFinalForcedTurn = turn === options.maxToolTurns
     const res = await fetch(options.gatewayUrl, {
       method: "POST",
       headers: {
@@ -458,7 +485,7 @@ async function runLiveScenario(options: {
         model: options.model,
         temperature: 0,
         messages,
-        tools: TOOL_DEFINITIONS
+        ...(isFinalForcedTurn ? {} : { tools: TOOL_DEFINITIONS })
       })
     })
     if (!res.ok) {
@@ -477,14 +504,15 @@ async function runLiveScenario(options: {
     const msg = payload.choices?.[0]?.message
     if (!msg) break
 
-    const calls = msg.tool_calls ?? []
+    const calls = isFinalForcedTurn ? [] : (msg.tool_calls ?? [])
     if (calls.length === 0) {
-      return { output: msg.content ?? "", toolCalls, tokens }
+      return { output: msg.content ?? "", toolCalls, toolsUsed, tokens }
     }
 
     messages.push({ role: "assistant", content: msg.content ?? "", tool_calls: calls })
     for (const call of calls) {
       toolCalls += 1
+      toolsUsed.push(call.function.name)
       const result = await executeSkillTool(
         options.rootDir,
         options.manifest,
@@ -495,7 +523,28 @@ async function runLiveScenario(options: {
     }
   }
 
-  return { output: "", toolCalls, tokens }
+  return { output: "", toolCalls, toolsUsed, tokens }
+}
+
+async function mapConcurrent<T, R>(
+  items: ReadonlyArray<T>,
+  concurrency: number,
+  worker: (item: T) => Promise<R>
+): Promise<Array<R>> {
+  const results = new Array<R>(items.length)
+  let nextIdx = 0
+  const run = async (): Promise<void> => {
+    while (nextIdx < items.length) {
+      const idx = nextIdx
+      nextIdx += 1
+      const item = items[idx]
+      if (item !== undefined) {
+        results[idx] = await worker(item)
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, items.length)) }, () => run()))
+  return results
 }
 
 export async function runSkillEval(options: RunSkillEvalOptions): Promise<SkillEvalSummary> {
@@ -512,16 +561,10 @@ export async function runSkillEval(options: RunSkillEvalOptions): Promise<SkillE
     skillPrompts.set(skill, loadSkillInstruction(skill, options.skillsDir))
   }
 
-  const results: Array<SkillEvalScore> = []
-  const baselineResults: Array<SkillEvalScore> = []
-  let totalToolCalls = 0
-  let totalTokens = 0
-  let baselineTokens = 0
-
   const baselinePrompt =
-    "You are a helpful frontend engineer working on a React + TypeScript design system. Answer concisely with concrete code when requested."
+    "You are a frontend engineer working on a React + TypeScript design system. Answer concisely with concrete TypeScript/TSX code when asked."
 
-  for (const scenario of options.scenarios) {
+  const perScenario = await mapConcurrent(options.scenarios, 4, async (scenario) => {
     if (mode === "offline") {
       const score = scoreSkillResponse({
         rootDir: options.rootDir,
@@ -530,70 +573,77 @@ export async function runSkillEval(options: RunSkillEvalOptions): Promise<SkillE
         output: scenario.fixtureOutput ?? "",
         packageName: options.packageName
       })
-      results.push(score)
-      if (options.ab) {
-        baselineResults.push(
-          scoreSkillResponse({
+      const baseScore = options.ab
+        ? scoreSkillResponse({
             rootDir: options.rootDir,
             manifest,
             scenario,
             output: scenario.baselineFixtureOutput ?? "",
             packageName: options.packageName
           })
-        )
-      }
-      continue
+        : undefined
+      return { score, baseScore }
     }
 
-    const withSkill = await runLiveScenario({
-      rootDir: options.rootDir,
-      manifest,
-      scenario,
-      systemPrompt: skillPrompts.get(scenario.skill) ?? baselinePrompt,
-      model,
-      gatewayUrl,
-      apiKey: apiKey ?? "",
-      maxToolTurns
-    })
-    totalToolCalls += withSkill.toolCalls
-    totalTokens += withSkill.tokens
-    results.push(
-      scoreSkillResponse({
+    const [withSkill, noSkill] = await Promise.all([
+      runLiveScenario({
         rootDir: options.rootDir,
         manifest,
         scenario,
-        output: withSkill.output,
-        packageName: options.packageName,
-        toolCalls: withSkill.toolCalls,
-        tokens: withSkill.tokens
-      })
-    )
-
-    if (options.ab) {
-      const noSkill = await runLiveScenario({
-        rootDir: options.rootDir,
-        manifest,
-        scenario,
-        systemPrompt: baselinePrompt,
+        systemPrompt: skillPrompts.get(scenario.skill) ?? baselinePrompt,
         model,
         gatewayUrl,
         apiKey: apiKey ?? "",
         maxToolTurns
-      })
-      baselineTokens += noSkill.tokens
-      baselineResults.push(
-        scoreSkillResponse({
+      }),
+      options.ab
+        ? runLiveScenario({
+            rootDir: options.rootDir,
+            manifest,
+            scenario,
+            systemPrompt: baselinePrompt,
+            model,
+            gatewayUrl,
+            apiKey: apiKey ?? "",
+            maxToolTurns
+          })
+        : Promise.resolve(null)
+    ])
+
+    const score = scoreSkillResponse({
+      rootDir: options.rootDir,
+      manifest,
+      scenario,
+      output: withSkill.output,
+      packageName: options.packageName,
+      toolCalls: withSkill.toolCalls,
+      toolsUsed: withSkill.toolsUsed,
+      tokens: withSkill.tokens
+    })
+
+    const baseScore = noSkill
+      ? scoreSkillResponse({
           rootDir: options.rootDir,
           manifest,
           scenario,
           output: noSkill.output,
           packageName: options.packageName,
           toolCalls: noSkill.toolCalls,
+          toolsUsed: noSkill.toolsUsed,
           tokens: noSkill.tokens
         })
-      )
-    }
-  }
+      : undefined
+
+    return { score, baseScore }
+  })
+
+  const results = perScenario.map((x) => x.score)
+  const baselineResults = perScenario
+    .map((x) => x.baseScore)
+    .filter((x): x is SkillEvalScore => x !== undefined)
+  const totalToolCalls = results.reduce((sum, r) => sum + r.toolCalls, 0)
+  const totalTokens = results.reduce((sum, r) => sum + r.tokens, 0)
+  const baselineTokens = baselineResults.reduce((sum, r) => sum + r.tokens, 0)
 
   const passed = results.filter((r) => r.passed).length
   const total = results.length

@@ -22,6 +22,8 @@ export type SkillEvalScenario = {
     forbidPublicProps?: ReadonlyArray<string> | undefined;
     /** Require meta.args in proposed story code. */
     requireMetaArgs?: boolean | undefined;
+    /** Substrings (case-insensitive) that must appear in the final answer (e.g., discovered component names). */
+    requireMentions?: ReadonlyArray<string> | undefined;
     /** Known-good output for deterministic --offline verification. */
     fixtureOutput?: string | undefined;
     /** Plausible bad output for baseline/negative testing. */
@@ -33,7 +35,9 @@ export type SkillEvalScore = {
     passed: boolean;
     failures: ReadonlyArray<string>;
     toolCalls: number;
+    toolsUsed: ReadonlyArray<string>;
     tokens: number;
+    output: string;
 };
 export type SkillEvalSummary = {
     model: string;
@@ -75,6 +79,7 @@ export declare function scoreSkillResponse(options: {
     output: string;
     packageName?: string | undefined;
     toolCalls?: number | undefined;
+    toolsUsed?: ReadonlyArray<string> | undefined;
     tokens?: number | undefined;
 }): SkillEvalScore;
 export declare function runSkillEval(options: RunSkillEvalOptions): Promise<SkillEvalSummary>;

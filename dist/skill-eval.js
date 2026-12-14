@@ -29,6 +29,7 @@ const skillScenarioSchema = z.object({
     requireNonOptionalProps: z.array(z.string()).optional(),
     forbidPublicProps: z.array(z.string()).optional(),
     requireMetaArgs: z.boolean().optional(),
+    requireMentions: z.array(z.string()).optional(),
     fixtureOutput: z.string().optional(),
     baselineFixtureOutput: z.string().optional()
 });
@@ -59,12 +60,15 @@ function extractCodeBlocks(text) {
 }
 function matchesExpectedLayer(text, expected) {
     const lower = text.toLowerCase();
+    const plain = text.replaceAll(/[*_`]/g, "");
     if (expected === "outside-bench") {
-        return (/\boutside\s+bench\b/i.test(text) ||
-            /\bnot\s+in\s+bench\b/i.test(text) ||
-            /\bdo\s+not\s+put\b.*\bbench\b/i.test(text) ||
-            /\bbelongs?\s+in\s+(?:the\s+)?app(?:lication)?\b/i.test(text) ||
-            /\bapp\s+feature\b/i.test(text));
+        return (/\boutside\s+bench\b/i.test(plain) ||
+            /\bnot\s+(?:in\s+)?bench\b/i.test(plain) ||
+            /\bdoes\s+not\s+belong\s+in\s+bench\b/i.test(plain) ||
+            /\bshould\s+not\s+(?:be|live)\s+in\s+bench\b/i.test(plain) ||
+            /\bdo\s+not\s+put\b.*\bbench\b/i.test(plain) ||
+            /\bbelongs?\s+in\s+(?:the\s+)?app(?:lication)?\b/i.test(plain) ||
+            /\bapp\s+feature\b/i.test(plain));
     }
     const layerLower = expected.toLowerCase();
     return (new RegExp(`\\b${layerLower}\\/`, "i").test(text) ||
@@ -74,8 +78,9 @@ function matchesExpectedLayer(text, expected) {
 }
 function matchesForbiddenLayerRecommendation(text, forbidden) {
     const escaped = forbidden.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return (new RegExp(`(?:title|layer|category|destination|belongs?\\s+in|place\\s+in|put\\s+in)[:\\s*\`"]+${escaped}(?:\\/|\\b)`, "i").test(text) ||
-        new RegExp(`title:\\s*["']${escaped}\\/`, "i").test(text));
+    // Strip negated clauses like "not in Blocks", "rather than Blocks", "instead of Blocks", "never in Blocks".
+    const sanitized = text.replace(new RegExp(`\\b(?:not|never|avoid|rather\\s+than|instead\\s+of|unlike|vs\\.?|versus)\\s+(?:in\\s+|under\\s+|a\\s+)?[\`"']*${escaped}(?:\\/[\\w\\s-]+)?[\`"']*`, "gi"), "");
+    return (new RegExp(`(?:title|layer|category|destination|belongs?\\s+in|place\\s+(?:it\\s+)?in|put\\s+(?:it\\s+)?in)[:\\s*\`"]+${escaped}(?:\\/|\\b)`, "i").test(sanitized) || new RegExp(`title:\\s*["']${escaped}\\/`, "i").test(sanitized));
 }
 function matchesExpectedVerdict(text, expected) {
     const lower = text.toLowerCase();
@@ -182,6 +187,11 @@ export function scoreSkillResponse(options) {
             failures.push("Story code did not populate `meta.args` / default story `args` for required props.");
         }
     }
+    for (const mention of scenario.requireMentions ?? []) {
+        if (!output.toLowerCase().includes(mention.toLowerCase())) {
+            failures.push(`Expected response to mention "${mention}".`);
+        }
+    }
     if (scenario.validateAgainstManifest) {
         if (!code.trim()) {
             failures.push("Expected a TSX composition code block to validate against the manifest, but none was provided.");
@@ -206,7 +216,9 @@ export function scoreSkillResponse(options) {
         passed: failures.length === 0,
         failures,
         toolCalls: options.toolCalls ?? 0,
-        tokens: options.tokens ?? 0
+        toolsUsed: options.toolsUsed ?? [],
+        tokens: options.tokens ?? 0,
+        output
     };
 }
 const TOOL_DEFINITIONS = [
@@ -295,8 +307,10 @@ async function runLiveScenario(options) {
         { role: "user", content: options.scenario.prompt }
     ];
     let toolCalls = 0;
+    const toolsUsed = [];
     let tokens = 0;
-    for (let turn = 0; turn < options.maxToolTurns; turn += 1) {
+    for (let turn = 0; turn <= options.maxToolTurns; turn += 1) {
+        const isFinalForcedTurn = turn === options.maxToolTurns;
         const res = await fetch(options.gatewayUrl, {
             method: "POST",
             headers: {
@@ -307,7 +321,7 @@ async function runLiveScenario(options) {
                 model: options.model,
                 temperature: 0,
                 messages,
-                tools: TOOL_DEFINITIONS
+                ...(isFinalForcedTurn ? {} : { tools: TOOL_DEFINITIONS })
             })
         });
         if (!res.ok) {
@@ -318,18 +332,35 @@ async function runLiveScenario(options) {
         const msg = payload.choices?.[0]?.message;
         if (!msg)
             break;
-        const calls = msg.tool_calls ?? [];
+        const calls = isFinalForcedTurn ? [] : (msg.tool_calls ?? []);
         if (calls.length === 0) {
-            return { output: msg.content ?? "", toolCalls, tokens };
+            return { output: msg.content ?? "", toolCalls, toolsUsed, tokens };
         }
         messages.push({ role: "assistant", content: msg.content ?? "", tool_calls: calls });
         for (const call of calls) {
             toolCalls += 1;
+            toolsUsed.push(call.function.name);
             const result = await executeSkillTool(options.rootDir, options.manifest, call.function.name, call.function.arguments);
             messages.push({ role: "tool", tool_call_id: call.id, content: result });
         }
     }
-    return { output: "", toolCalls, tokens };
+    return { output: "", toolCalls, toolsUsed, tokens };
+}
+async function mapConcurrent(items, concurrency, worker) {
+    const results = new Array(items.length);
+    let nextIdx = 0;
+    const run = async () => {
+        while (nextIdx < items.length) {
+            const idx = nextIdx;
+            nextIdx += 1;
+            const item = items[idx];
+            if (item !== undefined) {
+                results[idx] = await worker(item);
+            }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, items.length)) }, () => run()));
+    return results;
 }
 export async function runSkillEval(options) {
     const manifest = buildManifest({ rootDir: options.rootDir });
@@ -343,13 +374,8 @@ export async function runSkillEval(options) {
     for (const skill of skills) {
         skillPrompts.set(skill, loadSkillInstruction(skill, options.skillsDir));
     }
-    const results = [];
-    const baselineResults = [];
-    let totalToolCalls = 0;
-    let totalTokens = 0;
-    let baselineTokens = 0;
-    const baselinePrompt = "You are a helpful frontend engineer working on a React + TypeScript design system. Answer concisely with concrete code when requested.";
-    for (const scenario of options.scenarios) {
+    const baselinePrompt = "You are a frontend engineer working on a React + TypeScript design system. Answer concisely with concrete TypeScript/TSX code when asked.";
+    const perScenario = await mapConcurrent(options.scenarios, 4, async (scenario) => {
         if (mode === "offline") {
             const score = scoreSkillResponse({
                 rootDir: options.rootDir,
@@ -358,62 +384,72 @@ export async function runSkillEval(options) {
                 output: scenario.fixtureOutput ?? "",
                 packageName: options.packageName
             });
-            results.push(score);
-            if (options.ab) {
-                baselineResults.push(scoreSkillResponse({
+            const baseScore = options.ab
+                ? scoreSkillResponse({
                     rootDir: options.rootDir,
                     manifest,
                     scenario,
                     output: scenario.baselineFixtureOutput ?? "",
                     packageName: options.packageName
-                }));
-            }
-            continue;
+                })
+                : undefined;
+            return { score, baseScore };
         }
-        const withSkill = await runLiveScenario({
-            rootDir: options.rootDir,
-            manifest,
-            scenario,
-            systemPrompt: skillPrompts.get(scenario.skill) ?? baselinePrompt,
-            model,
-            gatewayUrl,
-            apiKey: apiKey ?? "",
-            maxToolTurns
-        });
-        totalToolCalls += withSkill.toolCalls;
-        totalTokens += withSkill.tokens;
-        results.push(scoreSkillResponse({
+        const [withSkill, noSkill] = await Promise.all([
+            runLiveScenario({
+                rootDir: options.rootDir,
+                manifest,
+                scenario,
+                systemPrompt: skillPrompts.get(scenario.skill) ?? baselinePrompt,
+                model,
+                gatewayUrl,
+                apiKey: apiKey ?? "",
+                maxToolTurns
+            }),
+            options.ab
+                ? runLiveScenario({
+                    rootDir: options.rootDir,
+                    manifest,
+                    scenario,
+                    systemPrompt: baselinePrompt,
+                    model,
+                    gatewayUrl,
+                    apiKey: apiKey ?? "",
+                    maxToolTurns
+                })
+                : Promise.resolve(null)
+        ]);
+        const score = scoreSkillResponse({
             rootDir: options.rootDir,
             manifest,
             scenario,
             output: withSkill.output,
             packageName: options.packageName,
             toolCalls: withSkill.toolCalls,
+            toolsUsed: withSkill.toolsUsed,
             tokens: withSkill.tokens
-        }));
-        if (options.ab) {
-            const noSkill = await runLiveScenario({
-                rootDir: options.rootDir,
-                manifest,
-                scenario,
-                systemPrompt: baselinePrompt,
-                model,
-                gatewayUrl,
-                apiKey: apiKey ?? "",
-                maxToolTurns
-            });
-            baselineTokens += noSkill.tokens;
-            baselineResults.push(scoreSkillResponse({
+        });
+        const baseScore = noSkill
+            ? scoreSkillResponse({
                 rootDir: options.rootDir,
                 manifest,
                 scenario,
                 output: noSkill.output,
                 packageName: options.packageName,
                 toolCalls: noSkill.toolCalls,
+                toolsUsed: noSkill.toolsUsed,
                 tokens: noSkill.tokens
-            }));
-        }
-    }
+            })
+            : undefined;
+        return { score, baseScore };
+    });
+    const results = perScenario.map((x) => x.score);
+    const baselineResults = perScenario
+        .map((x) => x.baseScore)
+        .filter((x) => x !== undefined);
+    const totalToolCalls = results.reduce((sum, r) => sum + r.toolCalls, 0);
+    const totalTokens = results.reduce((sum, r) => sum + r.tokens, 0);
+    const baselineTokens = baselineResults.reduce((sum, r) => sum + r.tokens, 0);
     const passed = results.filter((r) => r.passed).length;
     const total = results.length;
     const summary = {
