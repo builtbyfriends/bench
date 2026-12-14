@@ -26,10 +26,8 @@
   place-items: center;
 }
 
-/* Scoped to Bench chrome; stops before children of [data-bench-stage] so story internals never inherit Bench doc/MDX styles. */
-@scope ([data-bench-chrome]) to ([data-bench-stage] > *) {
-  /* Shell layout */
-  .bench-shell {
+/* Shell layout */
+.bench-shell {
     position: relative;
     display: flex;
     flex-direction: column;
@@ -539,7 +537,8 @@
     }
   }
 
-  .bench-mdx > .bench-eyebrow {
+  .bench-mdx > .bench-eyebrow,
+  .bench-mdx > .bench-eyebrow-row {
     margin: 0 0 var(--bench-space-2);
   }
 
@@ -573,33 +572,35 @@
     color: var(--bench-fg-muted);
   }
 
-  .bench-mdx pre {
-    margin: 0 0 var(--bench-space-4);
-    font-family: var(--bench-font-mono);
-    font-size: var(--bench-text-xs);
-    line-height: 1.65;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
+  @scope (.bench-mdx) to ([data-bench-stage]) {
+    .bench-mdx pre {
+      margin: 0 0 var(--bench-space-4);
+      font-family: var(--bench-font-mono);
+      font-size: var(--bench-text-xs);
+      line-height: 1.65;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
 
-  .bench-mdx pre code {
-    padding: 0;
-    background: none;
-  }
+    .bench-mdx pre code {
+      padding: 0;
+      background: none;
+    }
 
-  .bench-mdx code {
-    padding: 0;
-    background: none;
-    font-family: var(--bench-font-mono);
-    font-size: 0.875em;
+    .bench-mdx code {
+      padding: 0;
+      background: none;
+      font-family: var(--bench-font-mono);
+      font-size: 0.875em;
+    }
+
+    .bench-mdx pre.shiki {
+      background: none !important;
+    }
   }
 
   .bench-mdx > .bench-section {
     margin-block-end: var(--bench-space-6);
-  }
-
-  .bench-mdx pre.shiki {
-    background: none !important;
   }
 
   /* Stories on a doc page: one per row, its name above it, no box around it. */
@@ -1039,4 +1040,3 @@
       margin-inline-end: 0;
     }
   }
-}
