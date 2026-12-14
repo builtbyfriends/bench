@@ -2,7 +2,15 @@ export type EphemeralViewerHandle = {
     url: string;
     close: () => Promise<void>;
 };
+/**
+ * In-memory Bun.build ephemeral server for ultra-fast `bench verify` / `bench render` / `bench inspect`.
+ * Zero output files written to disk; chunks are served straight from a RAM Map.
+ */
 export declare function startEphemeralViewerServer(rootDir: string): Promise<EphemeralViewerHandle>;
+/**
+ * Interactive `bench dev` server using Bun's native HTMLBundle routes + `development: { hmr: true }`
+ * for true React Fast Refresh, instant CSS HMR, and strict shell CSS isolation.
+ */
 export declare function startBenchDevServer(rootDir: string, options?: {
     port?: number | undefined;
     host?: string | undefined;

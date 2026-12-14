@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { parseSync } from "oxc-parser";
+import { fastHash64 } from "./bun-native.js";
 import { resolveComponentDiskPath, slugify } from "./manifest.js";
 const LAYER_RANK = {
     Tokens: 0,
@@ -83,14 +84,7 @@ const INTERACTIVE_ROLES = new Set([
     "tree"
 ]);
 function fnv1a64(input) {
-    let hash = 0xcbf29ce484222325n;
-    const prime = 0x100000001b3n;
-    const mask = 0xffffffffffffffffn;
-    for (let i = 0; i < input.length; i += 1) {
-        hash ^= BigInt(input.charCodeAt(i));
-        hash = (hash * prime) & mask;
-    }
-    return hash.toString(36);
+    return fastHash64(input);
 }
 function formatJsxName(name) {
     if (name.type === "JSXIdentifier") {

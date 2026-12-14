@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import { validateComponentDoc } from "../src/doc-templates.ts"
 
 const doc = (body: string) =>

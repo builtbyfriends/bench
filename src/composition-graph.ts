@@ -9,6 +9,7 @@ import type {
   JSXElementName,
   Statement
 } from "oxc-parser"
+import { fastHash64 } from "./bun-native.ts"
 import { resolveComponentDiskPath, slugify } from "./manifest.ts"
 import type { ComponentEntry, ComponentManifest, ComponentSource } from "./manifest.ts"
 
@@ -192,14 +193,7 @@ const INTERACTIVE_ROLES = new Set([
 ])
 
 function fnv1a64(input: string): string {
-  let hash = 0xcbf29ce484222325n
-  const prime = 0x100000001b3n
-  const mask = 0xffffffffffffffffn
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= BigInt(input.charCodeAt(i))
-    hash = (hash * prime) & mask
-  }
-  return hash.toString(36)
+  return fastHash64(input)
 }
 
 function formatJsxName(name: JSXElementName): string {

@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "bun:test"
 import { runCli } from "../src/cli-commands.ts"
 
 const tempDirs: Array<string> = []
@@ -46,7 +46,7 @@ describe("Bench Rails (bench init + bench check)", () => {
 
     // Immediately running `bench check` on the freshly initialized project passes 100%.
     const checkRes = await runCli(["check", "--plain", "--root", dir])
-    expect(checkRes.exitCode, checkRes.stdout).toBe(0)
+    expect(checkRes.exitCode).toBe(0)
     expect(checkRes.stdout).toContain("Bench Rails Check: PASSED")
     expect(checkRes.stdout).toContain("✓ docs")
     expect(checkRes.stdout).toContain("✓ audit")
@@ -113,7 +113,7 @@ describe("Bench Rails (bench init + bench check)", () => {
     writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), "utf8")
 
     const checkRes = await runCli(["check", "--plain", "--root", dir])
-    expect(checkRes.exitCode, checkRes.stdout).toBe(0)
+    expect(checkRes.exitCode).toBe(0)
     expect(checkRes.stdout).toContain("Bench Rails Check: PASSED")
   })
 })

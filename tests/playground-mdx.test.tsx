@@ -1,8 +1,7 @@
-// @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { createElement } from "react"
 import type { ReactElement } from "react"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "bun:test"
 import type { StoryModuleValue } from "../src/csf.ts"
 import type { ComponentEntry } from "../src/manifest.ts"
 import { ComponentDocPage } from "../src/viewer/ComponentDocPage.tsx"

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
+import { bunScanGlobSync } from "./bun-native.js";
 const IGNORED_DIRS = new Set(["node_modules", ".git", "dist", "build", "out", "coverage", ".vite"]);
 const HEX_COLOR_RE = /(?<![\w-])#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/;
 const RAW_TAG_MAP = [
@@ -26,6 +27,22 @@ function collectFiles(targetPath, out) {
             out.push(targetPath);
         }
         return;
+    }
+    if (stat.isDirectory()) {
+        const bunMatches = bunScanGlobSync("**/*.{tsx,ts,css}", targetPath);
+        if (bunMatches) {
+            for (const file of bunMatches) {
+                const rel = relative(targetPath, file).replaceAll("\\", "/");
+                if (rel.split("/").some((seg) => IGNORED_DIRS.has(seg)) ||
+                    file.includes(".stories.") ||
+                    file.includes(".test.") ||
+                    file.includes(".spec.")) {
+                    continue;
+                }
+                out.push(file);
+            }
+            return;
+        }
     }
     for (const entry of readdirSync(targetPath, { withFileTypes: true })) {
         if (entry.isDirectory()) {

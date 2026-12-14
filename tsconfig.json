@@ -23,7 +23,7 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["node", "vite/client"]
+    "types": ["node", "bun"]
   },
-  "include": ["src", "tests", "vitest.config.ts"]
+  "include": ["src", "tests"]
 }

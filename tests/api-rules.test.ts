@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import { auditDesignSystemUsage } from "../src/audit.ts"
 import { loadBenchConfig } from "../src/config.ts"
 import { checkProjectDocs } from "../src/doc-templates.ts"

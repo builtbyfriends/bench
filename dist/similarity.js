@@ -1,4 +1,5 @@
 import { extractComponentSurface } from "./agent-docs.js";
+import { fastHash64 } from "./bun-native.js";
 import { buildCompositionGraph } from "./composition-graph.js";
 import { slugify } from "./manifest.js";
 const UNIVERSAL_PROPS = new Set([
@@ -63,12 +64,7 @@ function extractPropFeatures(props) {
     return features;
 }
 function fnv1a(input) {
-    let hash = 0x811c9dc5;
-    for (let i = 0; i < input.length; i += 1) {
-        hash ^= input.charCodeAt(i);
-        hash = Math.imul(hash, 0x01000193);
-    }
-    return (hash >>> 0).toString(36);
+    return fastHash64(input);
 }
 /**
  * Weisfeiler-Lehman (h = 2) subtree label histogram over a component's normalized JSX skeleton.

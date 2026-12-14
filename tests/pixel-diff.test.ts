@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { PNG } from "pngjs"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "bun:test"
 import { findAffectedStories } from "../src/changed.ts"
 import { renderDiffViewerHtml } from "../src/diff-viewer-html.ts"
 import { encodeScreenshotBuffer } from "../src/mcp/browser.ts"

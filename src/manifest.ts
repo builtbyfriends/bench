@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto"
 import {
   existsSync,
   readdirSync,
@@ -12,6 +11,7 @@ import { tmpdir } from "node:os"
 import { basename, dirname, extname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseSync } from "oxc-parser"
+import { bunScanGlobSync, fastHash64 } from "./bun-native.ts"
 import type {
   CallExpression,
   Declaration,
@@ -156,6 +156,30 @@ function globToRegExp(glob: string): RegExp {
 }
 
 function findStoryFiles(rootDir: string, storyGlobs?: ReadonlyArray<string>): Array<string> {
+  const globs = storyGlobs && storyGlobs.length > 0 ? storyGlobs : ["**/*.stories.{ts,tsx,js,jsx}"]
+  const bunSet = new Set<string>()
+  let usedBun = false
+  for (const rawGlob of globs) {
+    const scanned = bunScanGlobSync(rawGlob.replace(/^\.\//, ""), rootDir)
+    if (!scanned) {
+      usedBun = false
+      break
+    }
+    usedBun = true
+    for (const filePath of scanned) {
+      const rel = relative(rootDir, filePath).replaceAll("\\", "/")
+      if (rel.split("/").some((seg) => seg === "node_modules" || seg === "dist" || seg.startsWith("."))) {
+        continue
+      }
+      if (/\.stories\.[jt]sx?$/.test(filePath)) {
+        bunSet.add(filePath)
+      }
+    }
+  }
+  if (usedBun) {
+    return [...bunSet].toSorted()
+  }
+
   const all: Array<string> = []
   walkFiles(rootDir, all)
   if (!storyGlobs || storyGlobs.length === 0) {
@@ -1175,28 +1199,27 @@ function computeManifestFingerprint(
   tokensManifest?: string,
   composedScans?: ReadonlyArray<{ source: ComposeScanSource; storyFiles: ReadonlyArray<string> }>
 ): string {
-  const hash = createHash("sha1")
-  hash.update(rootDir)
+  const parts: Array<string> = [rootDir]
   if (storyGlobs && storyGlobs.length > 0) {
-    hash.update(`\0globs:${storyGlobs.join(",")}\0`)
+    parts.push(`\0globs:${storyGlobs.join(",")}\0`)
   }
   const scanner = statSync(fileURLToPath(import.meta.url))
-  hash.update(`\0${scanner.mtimeMs}:${scanner.size}\0`)
+  parts.push(`\0${scanner.mtimeMs}:${scanner.size}\0`)
   for (const filePath of storyFiles) {
     const stat = statSync(filePath)
-    hash.update(`${filePath}:${stat.mtimeMs}:${stat.size}\n`)
+    parts.push(`${filePath}:${stat.mtimeMs}:${stat.size}\n`)
     const sibling = filePath.replace(/\.stories(\.[jt]sx?)$/, "$1")
     if (sibling !== filePath && existsSync(sibling)) {
       const siblingStat = statSync(sibling)
-      hash.update(`${sibling}:${siblingStat.mtimeMs}:${siblingStat.size}\n`)
+      parts.push(`${sibling}:${siblingStat.mtimeMs}:${siblingStat.size}\n`)
     }
   }
   if (composedScans && composedScans.length > 0) {
     for (const item of composedScans) {
-      hash.update(`\0compose:${item.source.package}:${item.source.label}:${item.source.rootDir}\0`)
+      parts.push(`\0compose:${item.source.package}:${item.source.label}:${item.source.rootDir}\0`)
       for (const filePath of item.storyFiles) {
         const stat = statSync(filePath)
-        hash.update(`${filePath}:${stat.mtimeMs}:${stat.size}\n`)
+        parts.push(`${filePath}:${stat.mtimeMs}:${stat.size}\n`)
       }
     }
   }
@@ -1204,14 +1227,14 @@ function computeManifestFingerprint(
     const tokenPath = resolve(rootDir, tokensManifest)
     if (existsSync(tokenPath)) {
       const tokenStat = statSync(tokenPath)
-      hash.update(`${tokenPath}:${tokenStat.mtimeMs}:${tokenStat.size}\n`)
+      parts.push(`${tokenPath}:${tokenStat.mtimeMs}:${tokenStat.size}\n`)
     }
   }
-  return hash.digest("hex")
+  return fastHash64(parts.join(""))
 }
 
 function cachePathFor(rootDir: string): string {
-  const key = createHash("sha1").update(rootDir).digest("hex").slice(0, 12)
+  const key = fastHash64(rootDir)
   return join(tmpdir(), `bench-manifest-${key}.json`)
 }
 

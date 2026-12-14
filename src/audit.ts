@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { extname, join, relative, resolve } from "node:path"
+import { bunScanGlobSync } from "./bun-native.ts"
 import type { BenchApiRules } from "./config.ts"
 import type { ComponentManifest } from "./manifest.ts"
 
@@ -53,6 +54,24 @@ function collectFiles(targetPath: string, out: Array<string>): void {
       out.push(targetPath)
     }
     return
+  }
+  if (stat.isDirectory()) {
+    const bunMatches = bunScanGlobSync("**/*.{tsx,ts,css}", targetPath)
+    if (bunMatches) {
+      for (const file of bunMatches) {
+        const rel = relative(targetPath, file).replaceAll("\\", "/")
+        if (
+          rel.split("/").some((seg) => IGNORED_DIRS.has(seg)) ||
+          file.includes(".stories.") ||
+          file.includes(".test.") ||
+          file.includes(".spec.")
+        ) {
+          continue
+        }
+        out.push(file)
+      }
+      return
+    }
   }
   for (const entry of readdirSync(targetPath, { withFileTypes: true })) {
     if (entry.isDirectory()) {

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { parseSync } from "oxc-parser";
+import { fastScanImportSpecifiers } from "./bun-native.js";
 import { buildManifest } from "./manifest.js";
 function resolveRelativeImport(fromFile, specifier) {
     if (!specifier.startsWith(".")) {
@@ -32,22 +32,9 @@ function readDirectImports(filePath) {
         return [];
     }
     const source = readFileSync(filePath, "utf8");
-    const parsed = parseSync(filePath, source);
+    const specifiers = fastScanImportSpecifiers(filePath, source);
     const resolved = [];
-    for (const stmt of parsed.program.body) {
-        let specifier;
-        if (stmt.type === "ImportDeclaration") {
-            specifier = stmt.source.value;
-        }
-        else if (stmt.type === "ExportAllDeclaration") {
-            specifier = stmt.source.value;
-        }
-        else if (stmt.type === "ExportNamedDeclaration" && stmt.source) {
-            specifier = stmt.source.value;
-        }
-        if (!specifier) {
-            continue;
-        }
+    for (const specifier of specifiers) {
         const target = resolveRelativeImport(filePath, specifier);
         if (target) {
             resolved.push(target);

@@ -1,9 +1,8 @@
-// @vitest-environment jsdom
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, mock } from "bun:test"
 import { extractComponentComposition } from "../src/manifest.ts"
 import type { ComponentEntry, CompositionNode } from "../src/manifest.ts"
 import { CompositionTree } from "../src/viewer/CompositionTree.tsx"
@@ -157,7 +156,7 @@ describe("CompositionTree", () => {
   })
 
   it("posts bench:select-component to window.parent when clicked inside an iframe", () => {
-    const postMessage = vi.fn()
+    const postMessage = mock()
     const originalParent = window.parent
     Object.defineProperty(window, "parent", {
       configurable: true,

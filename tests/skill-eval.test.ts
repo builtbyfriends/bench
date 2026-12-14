@@ -1,5 +1,5 @@
 import { resolve } from "node:path"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import { runCli } from "../src/cli-commands.ts"
 import { loadSkillEvalScenarios, loadSkillInstruction, runSkillEval } from "../src/skill-eval.ts"
 
@@ -37,7 +37,7 @@ describe("Bench skill eval harness", () => {
     expect(summary.baseline?.passed).toBe(0)
     expect(summary.baseline?.failed).toBe(scenarios.length)
     for (const bad of summary.baseline?.results ?? []) {
-      expect(bad.passed, `Expected baseline failure for ${bad.scenarioId}`).toBe(false)
+      expect(bad.passed).toBe(false)
       expect(bad.failures.length).toBeGreaterThan(0)
     }
   })

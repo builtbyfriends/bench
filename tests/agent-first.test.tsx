@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { cleanup, render, screen } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "bun:test"
 import { auditDesignSystemUsage } from "../src/audit.ts"
 import { runCli } from "../src/cli-commands.ts"
 import { loadBenchConfig } from "../src/config.ts"
@@ -145,11 +145,11 @@ describe("Bench agent-first architecture", () => {
 
     const entries = benchAgent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more")
     for (const entry of entries) {
-      expect(entry.label, `${entry.component} ${entry.ref} has no name`).toBeTruthy()
+      expect(entry.label).toBeTruthy()
     }
     const labels = entries.map((entry) => entry.label)
     for (const expected of ["Search", "Viewport", "Theme", "Hide sidebar", "Open in a new tab"]) {
-      expect(labels, `${expected} is missing from the agent snapshot`).toContain(expected)
+      expect(labels).toContain(expected)
     }
 
     const result = await benchAgent.act({
@@ -158,7 +158,7 @@ describe("Bench agent-first architecture", () => {
         { ref: "Theme", action: "setValue", args: ["Dark"] }
       ]
     })
-    expect(result.ok, result.error?.message).toBe(true)
+    expect(result.ok).toBe(true)
     expect(document.documentElement.dataset.theme).toBe("dark")
     expect(screen.getByLabelText<HTMLInputElement>("Search").value).toBe("Button")
   })
@@ -182,7 +182,7 @@ describe("Bench agent-first architecture", () => {
 
     const entries = benchAgent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more")
     for (const entry of entries) {
-      expect(entry.label, `${entry.component} ${entry.ref} has no name`).toBeTruthy()
+      expect(entry.label).toBeTruthy()
     }
 
     const result = await benchAgent.act({
@@ -192,7 +192,7 @@ describe("Bench agent-first architecture", () => {
         { ref: "Active", action: "toggle", args: [] }
       ]
     })
-    expect(result.ok, result.error?.message).toBe(true)
+    expect(result.ok).toBe(true)
     expect(screen.getByTestId("agent-playground-out").textContent).toBe("solid:Publish:on")
   })
 })
