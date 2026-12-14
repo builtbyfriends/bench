@@ -1,6 +1,14 @@
 import type { MouseEvent, ReactElement } from "react"
 import type { ComponentEntry, CompositionNode } from "../manifest.ts"
-import { slugify } from "../manifest.ts"
+
+function slugify(input: string): string {
+  return input
+    .trim()
+    .replaceAll(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replaceAll(/[^a-zA-Z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
+    .toLowerCase()
+}
 
 type ComponentLinkTarget = {
   slug: string

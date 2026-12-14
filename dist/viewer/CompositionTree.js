@@ -1,5 +1,12 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
-import { slugify } from "../manifest.js";
+function slugify(input) {
+    return input
+        .trim()
+        .replaceAll(/([a-z0-9])([A-Z])/g, "$1-$2")
+        .replaceAll(/[^a-zA-Z0-9]+/g, "-")
+        .replaceAll(/^-+|-+$/g, "")
+        .toLowerCase();
+}
 function splitTitle(title) {
     const parts = title.split("/").filter(Boolean);
     if (parts.length <= 1) {

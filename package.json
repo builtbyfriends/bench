@@ -99,6 +99,7 @@
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/viewer/theme.css src/viewer/viewer.css dist/viewer/ && chmod +x dist/cli.js",
+    "example": "bun dist/cli.js dev --root examples/design-system",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   }

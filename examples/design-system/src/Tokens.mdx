@@ -1,0 +1,38 @@
+---
+title: "Tokens/Design Tokens"
+component: "Tokens"
+import: "./styles.css"
+---
+
+import { Button } from "./Button";
+
+# Design Tokens
+
+<Story id="tokens-design-tokens--overview" />
+
+## Purpose
+
+Defines the shared light and dark OKLCH colors, spacing scale, corner radii, control heights, and system font stacks used across every component.
+
+## When Not to Use
+
+Avoid inventing one-off hex colors or arbitrary pixel radii inside feature code; add a semantic token to `tokens/tokens.css` and `tokens/tokens.json` instead.
+
+## Composition
+
+Tokens are authored in `tokens/tokens.css` using CSS `light-dark()` so every surface, border, and foreground adapts automatically when the theme switches.
+
+## Do / Don't
+
+<Do caption="consume semantic tokens through component variants so light and dark themes stay balanced.">
+  <Button variant="solid">Save</Button>
+  <Button variant="secondary">Cancel</Button>
+</Do>
+
+<Dont caption="override component surfaces with hardcoded inline hex colors that break dark mode.">
+  <Button style={{ background: "#000000", color: "#ffffff" }}>Hardcoded</Button>
+</Dont>
+
+## Accessibility
+
+Every foreground/background token pair maintains readable contrast in both light and dark modes, and `--ds-focus` provides a visible keyboard focus ring.

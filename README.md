@@ -84,6 +84,14 @@ export default defineConfig({
 | `bench docs` / `bench check-docs` | Generate and validate component Markdown/MDX documentation |
 | `bench mcp` | Start the stdio MCP server |
 
+## Example Design System
+
+See [`examples/design-system`](./examples/design-system) for a minimal, complete design system with OKLCH light/dark tokens (`tokens/tokens.json` + `tokens/tokens.css`), a `Button` with variants/sizes/loading states, a linked `Spinner` subcomponent in **Composition**, and MDX docs with `<Playground />` at the top:
+
+```bash
+bun run example
+```
+
 ## License
 
 MIT

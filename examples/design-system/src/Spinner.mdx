@@ -1,0 +1,39 @@
+---
+title: "Components/Spinner"
+component: "Spinner"
+import: "./Spinner"
+---
+
+import { Spinner } from "./Spinner";
+
+# Spinner
+
+<Playground />
+
+## Purpose
+
+Signals that a short, indeterminate action is in progress without shifting surrounding layout.
+
+## When Not to Use
+
+For operations with known progress, use a progress bar. For full-page initial loads, prefer rendering cached state or a skeleton instead of a lone spinner.
+
+## Composition
+
+Inherits `currentColor` from its parent control so it adapts automatically inside solid, secondary, ghost, and destructive buttons.
+
+## Do / Don't
+
+<Do caption="match the spinner size to the surrounding control or text.">
+  <Spinner size="sm" label="Saving" />
+  <Spinner size="md" label="Loading" />
+</Do>
+
+<Dont caption="render multiple competing spinners for the same pending action.">
+  <Spinner size="md" label="Loading" />
+  <Spinner size="lg" label="Loading" />
+</Dont>
+
+## Accessibility
+
+Uses `role="status"` and an explicit `aria-label` so screen readers announce the pending state without moving keyboard focus.

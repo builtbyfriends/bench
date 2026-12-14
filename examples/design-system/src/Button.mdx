@@ -1,0 +1,47 @@
+---
+title: "Components/Button"
+component: "Button"
+import: "./Button"
+---
+
+import { Button } from "./Button";
+
+# Button
+
+<Playground />
+
+## Purpose
+
+Triggers a single immediate action such as submitting a form, confirming a dialog, or deleting an item.
+
+## When Not to Use
+
+Use a link (`<a>`) for navigation so middle-click, copy-link, and browser history keep working. Use a toggle or switch for persistent on/off settings.
+
+## Composition
+
+Pairs a text label (`button-label`) with an optional leading `Spinner` when `loading` is set. While `loading` is true, the button is disabled and marks itself `aria-busy="true"`.
+
+## Do / Don't
+
+<Do caption="use one solid button for the primary action beside a secondary cancel.">
+  <Button variant="solid">Create project</Button>
+  <Button variant="secondary">Cancel</Button>
+</Do>
+
+<Dont caption="make every button solid. Nothing stands out as the primary action.">
+  <Button variant="solid">Create project</Button>
+  <Button variant="solid">Cancel</Button>
+</Dont>
+
+<Do caption="reserve destructive for irreversible removal actions.">
+  <Button variant="destructive">Delete project</Button>
+</Do>
+
+<Dont caption="use destructive to draw attention to a non-destructive upgrade.">
+  <Button variant="destructive">Upgrade plan</Button>
+</Dont>
+
+## Accessibility
+
+Renders a native `<button type="button">` so keyboard focus order, `Enter`, and `Space` activation work by default, and `:focus-visible` renders a high-contrast focus ring.

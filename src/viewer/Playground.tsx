@@ -30,7 +30,11 @@ export function controlsFor(
 ): Array<Control> {
   const controls: Array<Control> = []
   for (const prop of props) {
-    const parts = prop.type.split("|").map((part) => part.trim())
+    const parts = prop.type
+      .split("|")
+      .map((part) => part.trim())
+      .filter((part) => part !== "undefined")
+    const normalizedType = parts.join(" | ")
     const literals = parts.map((part) => LITERAL.exec(part))
     if (parts.length > 1 && literals.every(Boolean)) {
       controls.push({
@@ -39,11 +43,14 @@ export function controlsFor(
         options: literals.map((match) => match?.[1] ?? match?.[2] ?? Number(match?.[3])),
         optional: !prop.required && args[prop.name] === undefined
       })
-    } else if (prop.type === "boolean") {
+    } else if (normalizedType === "boolean") {
       controls.push({ kind: "boolean", name: prop.name })
-    } else if (prop.type === "number") {
+    } else if (normalizedType === "number") {
       controls.push({ kind: "number", name: prop.name })
-    } else if (prop.type === "string" || (prop.type === "ReactNode" && typeof args[prop.name] === "string")) {
+    } else if (
+      normalizedType === "string" ||
+      (normalizedType === "ReactNode" && typeof args[prop.name] === "string")
+    ) {
       controls.push({ kind: "text", name: prop.name })
     }
   }

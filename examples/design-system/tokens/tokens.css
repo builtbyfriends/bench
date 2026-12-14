@@ -1,0 +1,38 @@
+:root {
+  color-scheme: light dark;
+
+  --ds-bg: light-dark(oklch(0.99 0 0), oklch(0.16 0 0));
+  --ds-surface: light-dark(oklch(0.96 0 0), oklch(0.22 0 0));
+  --ds-surface-hover: light-dark(oklch(0.92 0 0), oklch(0.27 0 0));
+  --ds-border: light-dark(oklch(0.88 0 0), oklch(0.32 0 0));
+  --ds-fg: light-dark(oklch(0.18 0 0), oklch(0.95 0 0));
+  --ds-fg-muted: light-dark(oklch(0.48 0 0), oklch(0.70 0 0));
+
+  --ds-solid-bg: light-dark(oklch(0.20 0 0), oklch(0.94 0 0));
+  --ds-solid-bg-hover: light-dark(oklch(0.28 0 0), oklch(0.86 0 0));
+  --ds-solid-fg: light-dark(oklch(0.98 0 0), oklch(0.16 0 0));
+
+  --ds-destructive-bg: light-dark(oklch(0.55 0.21 27), oklch(0.62 0.20 27));
+  --ds-destructive-bg-hover: light-dark(oklch(0.48 0.21 27), oklch(0.56 0.20 27));
+  --ds-destructive-fg: oklch(0.99 0 0);
+
+  --ds-focus: light-dark(oklch(0.20 0 0), oklch(0.92 0 0));
+
+  --ds-space-1: 4px;
+  --ds-space-2: 8px;
+  --ds-space-3: 12px;
+  --ds-space-4: 16px;
+  --ds-space-6: 24px;
+
+  --ds-radius-sm: 6px;
+  --ds-radius-md: 8px;
+  --ds-radius-lg: 12px;
+  --ds-radius-pill: 9999px;
+
+  --ds-control-sm: 28px;
+  --ds-control-md: 34px;
+  --ds-control-lg: 40px;
+
+  --ds-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --ds-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
