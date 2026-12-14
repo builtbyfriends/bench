@@ -1,5 +1,10 @@
-export { defineConfig } from "./config.ts"
-export type { BenchConfig, ResolvedBenchConfig } from "./config.ts"
+import type { BenchConfig, ResolvedBenchConfig } from "./config.ts"
+
+export type { BenchConfig, ResolvedBenchConfig }
+
+export function defineConfig(config: BenchConfig): BenchConfig {
+  return config
+}
 export { META_SYMBOL, PREVIEW_SYMBOL, STORY_SYMBOL, defineMain, definePreview, isCsfStory } from "./csf.ts"
 export type {
   AnyCsfStory,
