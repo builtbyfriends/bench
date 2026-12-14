@@ -89,4 +89,42 @@ describe("buildManifest", () => {
     expect(button?.title).toBe("Stories/Components/Button")
     expect(button?.stories[0]?.id).toBe("stories-components-button--overview")
   })
+
+  it("invalidates the manifest cache when an imported component file changes without touching the story file", () => {
+    const root = createFixtureDir()
+    const compDir = join(root, "src")
+    mkdirSync(compDir, { recursive: true })
+
+    const primitivesPath = join(compDir, "primitives.tsx")
+    writeFileSync(
+      primitivesPath,
+      `export type TableCellProps = { align?: "left" | "right"; className?: string }
+export function TableCell(_props: TableCellProps) { return null }
+`,
+      "utf8"
+    )
+    writeFileSync(
+      join(compDir, "TableCell.stories.tsx"),
+      `import { TableCell } from "./primitives"
+export default { title: "Components/TableCell", component: TableCell }
+export const Default = { args: { align: "left" } }
+`,
+      "utf8"
+    )
+
+    const before = buildManifest({ rootDir: root })
+    expect(before.components[0]?.props.map((p) => p.name)).toEqual(["align", "className"])
+
+    // Edit only primitives.tsx (different filename from TableCell.stories.tsx).
+    writeFileSync(
+      primitivesPath,
+      `export type TableCellProps = { align?: "left" | "right" }
+export function TableCell(_props: TableCellProps) { return null }
+`,
+      "utf8"
+    )
+
+    const after = buildManifest({ rootDir: root })
+    expect(after.components[0]?.props.map((p) => p.name)).toEqual(["align"])
+  })
 })

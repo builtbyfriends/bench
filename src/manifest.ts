@@ -1078,16 +1078,31 @@ function parseStoryFile(rootDir: string, filePath: string): ComponentEntry | nul
   }
 }
 
+type WatchedFileStat = {
+  path: string
+  mtimeMs: number
+  size: number
+}
+
 function isCachedManifestEnvelope(
   value: unknown,
   fingerprint: string
-): value is { fingerprint: string; manifest: ComponentManifest } {
+): value is { fingerprint: string; watchedFiles: ReadonlyArray<WatchedFileStat>; manifest: ComponentManifest } {
   if (typeof value !== "object" || value === null) {
     return false
   }
   const record = value as Record<string, unknown>
-  if (record.fingerprint !== fingerprint) {
+  if (record.fingerprint !== fingerprint || !Array.isArray(record.watchedFiles)) {
     return false
+  }
+  for (const item of record.watchedFiles) {
+    if (typeof item !== "object" || item === null) {
+      return false
+    }
+    const stat = item as Record<string, unknown>
+    if (typeof stat.path !== "string" || typeof stat.mtimeMs !== "number" || typeof stat.size !== "number") {
+      return false
+    }
   }
   const manifest = record.manifest
   if (typeof manifest !== "object" || manifest === null) {
@@ -1100,6 +1115,40 @@ function isCachedManifestEnvelope(
     Array.isArray(m.components) &&
     Array.isArray(m.stories)
   )
+}
+
+function watchedFilesMatch(watchedFiles: ReadonlyArray<WatchedFileStat>): boolean {
+  for (const entry of watchedFiles) {
+    if (!existsSync(entry.path)) {
+      return false
+    }
+    const current = statSync(entry.path)
+    if (current.mtimeMs !== entry.mtimeMs || current.size !== entry.size) {
+      return false
+    }
+  }
+  return true
+}
+
+function collectWatchedComponentFiles(
+  rootDir: string,
+  components: ReadonlyArray<ComponentEntry>
+): Array<WatchedFileStat> {
+  const seen = new Set<string>()
+  const out: Array<WatchedFileStat> = []
+  for (const component of components) {
+    if (!component.componentFile) {
+      continue
+    }
+    const absPath = resolve(rootDir, component.componentFile)
+    if (seen.has(absPath) || !existsSync(absPath)) {
+      continue
+    }
+    seen.add(absPath)
+    const stat = statSync(absPath)
+    out.push({ path: absPath, mtimeMs: stat.mtimeMs, size: stat.size })
+  }
+  return out
 }
 
 function computeManifestFingerprint(
@@ -1145,7 +1194,7 @@ function readCachedManifest(cacheFile: string, fingerprint: string): ComponentMa
   }
   try {
     const parsed: unknown = JSON.parse(readFileSync(cacheFile, "utf8"))
-    if (isCachedManifestEnvelope(parsed, fingerprint)) {
+    if (isCachedManifestEnvelope(parsed, fingerprint) && watchedFilesMatch(parsed.watchedFiles)) {
       return parsed.manifest
     }
   } catch (cause: unknown) {
@@ -1207,9 +1256,10 @@ export function buildManifest(options: ScanOptions): ComponentManifest {
     }
   }
 
+  const watchedFiles = collectWatchedComponentFiles(rootDir, components)
   const tempFile = `${cacheFile}.${process.pid}.${Date.now()}.tmp`
   try {
-    writeFileSync(tempFile, JSON.stringify({ fingerprint, manifest }), "utf8")
+    writeFileSync(tempFile, JSON.stringify({ fingerprint, watchedFiles, manifest }), "utf8")
     renameSync(tempFile, cacheFile)
   } catch (cause: unknown) {
     void cause

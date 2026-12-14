@@ -830,8 +830,17 @@ function isCachedManifestEnvelope(value, fingerprint) {
         return false;
     }
     const record = value;
-    if (record.fingerprint !== fingerprint) {
+    if (record.fingerprint !== fingerprint || !Array.isArray(record.watchedFiles)) {
         return false;
+    }
+    for (const item of record.watchedFiles) {
+        if (typeof item !== "object" || item === null) {
+            return false;
+        }
+        const stat = item;
+        if (typeof stat.path !== "string" || typeof stat.mtimeMs !== "number" || typeof stat.size !== "number") {
+            return false;
+        }
     }
     const manifest = record.manifest;
     if (typeof manifest !== "object" || manifest === null) {
@@ -842,6 +851,35 @@ function isCachedManifestEnvelope(value, fingerprint) {
         typeof m.rootDir === "string" &&
         Array.isArray(m.components) &&
         Array.isArray(m.stories));
+}
+function watchedFilesMatch(watchedFiles) {
+    for (const entry of watchedFiles) {
+        if (!existsSync(entry.path)) {
+            return false;
+        }
+        const current = statSync(entry.path);
+        if (current.mtimeMs !== entry.mtimeMs || current.size !== entry.size) {
+            return false;
+        }
+    }
+    return true;
+}
+function collectWatchedComponentFiles(rootDir, components) {
+    const seen = new Set();
+    const out = [];
+    for (const component of components) {
+        if (!component.componentFile) {
+            continue;
+        }
+        const absPath = resolve(rootDir, component.componentFile);
+        if (seen.has(absPath) || !existsSync(absPath)) {
+            continue;
+        }
+        seen.add(absPath);
+        const stat = statSync(absPath);
+        out.push({ path: absPath, mtimeMs: stat.mtimeMs, size: stat.size });
+    }
+    return out;
 }
 function computeManifestFingerprint(rootDir, storyFiles, storyGlobs, tokensManifest) {
     const hash = createHash("sha1");
@@ -879,7 +917,7 @@ function readCachedManifest(cacheFile, fingerprint) {
     }
     try {
         const parsed = JSON.parse(readFileSync(cacheFile, "utf8"));
-        if (isCachedManifestEnvelope(parsed, fingerprint)) {
+        if (isCachedManifestEnvelope(parsed, fingerprint) && watchedFilesMatch(parsed.watchedFiles)) {
             return parsed.manifest;
         }
     }
@@ -932,9 +970,10 @@ export function buildManifest(options) {
             }
         }
     }
+    const watchedFiles = collectWatchedComponentFiles(rootDir, components);
     const tempFile = `${cacheFile}.${process.pid}.${Date.now()}.tmp`;
     try {
-        writeFileSync(tempFile, JSON.stringify({ fingerprint, manifest }), "utf8");
+        writeFileSync(tempFile, JSON.stringify({ fingerprint, watchedFiles, manifest }), "utf8");
         renameSync(tempFile, cacheFile);
     }
     catch (cause) {
