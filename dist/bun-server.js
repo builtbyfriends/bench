@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { compile as compileMdx } from "@mdx-js/mdx";
+import { parseSync } from "oxc-parser";
 import { renderComponentDoc, renderLlmsIndex } from "./agent-docs.js";
 import { loadBenchConfig } from "./config.js";
 import { resolveDocForComponent } from "./doc-templates.js";
@@ -28,7 +29,7 @@ const VIEWER_INDEX_PATH = (existsSync(resolve(import.meta.dirname, "viewer/index
     ? resolve(import.meta.dirname, "viewer/index.js")
     : resolve(import.meta.dirname, "viewer/index.ts")).replaceAll("\\", "/");
 const MDX_CACHE_DIR = join(tmpdir(), "bench-mdx-cache");
-const MDX_CACHE_VERSION = "v3";
+const MDX_CACHE_VERSION = "v4";
 function resolvePkg(specifier, rootDir) {
     try {
         return createRequire(join(rootDir, "package.json")).resolve(specifier).replaceAll("\\", "/");
@@ -41,7 +42,7 @@ function resolvePkg(specifier, rootDir) {
  * Compile an `.mdx` file to a cached `.mjs` module on disk keyed by rapidhash(source).
  * Avoids paying Shiki + @mdx-js/mdx startup across CLI runs and works natively in Bun HTML routes.
  */
-function rewriteMdxImports(code, absMdxPath, rootDir) {
+export function rewriteMdxImports(code, absMdxPath, rootDir) {
     const mdxDir = dirname(absMdxPath);
     const localReq = createRequire(absMdxPath);
     const rootReq = createRequire(join(rootDir, "package.json"));
@@ -67,13 +68,34 @@ function rewriteMdxImports(code, absMdxPath, rootDir) {
             }
         }
     };
-    return code
-        .replace(/(from\s+)(["'])([^"']+)\2/g, (_match, prefix, _quote, spec) => {
-        return `${prefix}${JSON.stringify(resolveSpec(spec))}`;
-    })
-        .replace(/(import\s+)(["'])([^"']+)\2/g, (_match, prefix, _quote, spec) => {
-        return `${prefix}${JSON.stringify(resolveSpec(spec))}`;
-    });
+    // Use oxc-parser AST spans so only real import/export module specifiers are rewritten
+    // (never English prose containing "from " or "import " inside JSX/string literals).
+    const parsed = parseSync("mdx.mjs", code, { sourceType: "module" });
+    const edits = [];
+    for (const stmt of parsed.program.body) {
+        if ((stmt.type === "ImportDeclaration" ||
+            stmt.type === "ExportAllDeclaration" ||
+            stmt.type === "ExportNamedDeclaration") &&
+            stmt.source &&
+            typeof stmt.source.value === "string") {
+            const resolved = resolveSpec(stmt.source.value);
+            if (resolved !== stmt.source.value) {
+                edits.push({
+                    start: stmt.source.start,
+                    end: stmt.source.end,
+                    replacement: JSON.stringify(resolved)
+                });
+            }
+        }
+    }
+    if (edits.length === 0)
+        return code;
+    edits.sort((a, b) => b.start - a.start);
+    let out = code;
+    for (const edit of edits) {
+        out = out.slice(0, edit.start) + edit.replacement + out.slice(edit.end);
+    }
+    return out;
 }
 async function compileMdxToCachedFile(absPath, rootDir) {
     const bun = getBunRuntime();

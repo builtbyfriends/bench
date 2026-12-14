@@ -3,6 +3,11 @@ export type EphemeralViewerHandle = {
     close: () => Promise<void>;
 };
 /**
+ * Compile an `.mdx` file to a cached `.mjs` module on disk keyed by rapidhash(source).
+ * Avoids paying Shiki + @mdx-js/mdx startup across CLI runs and works natively in Bun HTML routes.
+ */
+export declare function rewriteMdxImports(code: string, absMdxPath: string, rootDir: string): string;
+/**
  * In-memory Bun.build ephemeral server for ultra-fast `bench verify` / `bench render` / `bench inspect`.
  * Zero output files written to disk; chunks are served straight from a RAM Map.
  */
