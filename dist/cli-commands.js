@@ -9,6 +9,8 @@ const ROOT_HELP = [
     "  Pass --plain when a human reads the output. Run `bench <command> --help` for examples.",
     "",
     "Commands:",
+    "  init        Scaffold a canonical 5-layer Bench design system starter with strict Rails config",
+    "  check       Run the full Bench Rails gate (check-docs + audit + graph + duplicate block scan + optional --verify)",
     "  dev         Start the zero-config Bench component viewer dev server",
     "  build       Build the static Bench viewer + manifest.json + llms.txt + component Markdown",
     "  list        List all components, story IDs, prop counts, and file paths (--md / --mdx)",
@@ -44,6 +46,23 @@ const ROOT_HELP = [
     "  -h, --help        Show help"
 ].join("\n");
 const COMMAND_HELP = {
+    init: [
+        "Usage: bench init [--title <name>] [--package <pkg>] [--force] [--plain] [--root <dir>]",
+        "",
+        "Scaffolds an opinionated 5-layer Bench design system starter (bench.config.ts with strict API rules, Tokens, Primitives/Spinner, Components/Button, Blocks/ActionBar, Examples/SettingsFooter) that passes `bench check` out of the box.",
+        "",
+        "Examples:",
+        '  bench init --title "Acme UI" --package "@acme/ui" --plain'
+    ].join("\n"),
+    check: [
+        "Usage: bench check [--allow-missing] [--strict-duplicates] [--verify | --verify-all] [--plain] [--root <dir>]",
+        "",
+        "Runs Bench's unified Rails gate in one command: check-docs (5-layer taxonomy, MDX docs, meta.args), audit (tokens, raw controls, required/forbidden props), graph (layer inversions, cycles, composition smells), and duplicate block detection. Pass --verify (or --verify-all) to also run responsive Chromium verification.",
+        "",
+        "Examples:",
+        "  bench check --plain",
+        "  bench check --strict-duplicates --verify --plain"
+    ].join("\n"),
     dev: [
         "Usage: bench dev [--port <n>] [--host <host>] [--root <dir>]",
         "",
@@ -291,6 +310,9 @@ const BOOLEAN_FLAGS = new Set([
     "--with-story",
     "--force",
     "--allow-missing",
+    "--strict-duplicates",
+    "--verify",
+    "--verify-all",
     "--offline",
     "--runtime",
     "--align",
@@ -496,6 +518,8 @@ function handleAgentInit(rootDir, args) {
         "## Bench CLI",
         "Use `bench` (via `bun run bench` or `bunx bench`) to inspect, verify, and document components without starting a dev server:",
         "- **Layers**: `Tokens/` (design tokens) → `Primitives/` (styled HTML elements) → `Components/` (reusable compositions of primitives) → `Blocks/` (domain-specific compositions) → `Examples/` (optional in-situ reference views; no exported component or `.mdx` required). Data-fetching features belong in the app, not Bench.",
+        "- `bench init --plain` — scaffold a canonical 5-layer design system starter with strict API rails.",
+        "- `bench check --plain` — run the unified Rails gate (`check-docs` + `audit` + `graph` + duplicate block scan; pass `--verify` for responsive Chromium checks).",
         "- `bench list --md` — component index; `bench search <keywords> --md` — find components by concept/prop; `bench show <Component> --md` — imports, composition tree, props, data attributes, and stories.",
         "- `bench verify --all` (or `--changed --responsive`) — run headless Chromium light/dark runtime, console, axe-core a11y, and overflow checks in one session.",
         "- `bench audit --path src` — flag hardcoded hex colors and raw native controls bypassing design system components.",
@@ -1319,7 +1343,71 @@ async function handleAnalyze(ctx) {
     }
     return okJson(report);
 }
+async function handleInit(ctx) {
+    const { formatInitPlain, initBenchProject } = await import("./rails.js");
+    const result = initBenchProject({
+        rootDir: ctx.rootDir,
+        title: readFlag(ctx.argv, "title"),
+        packageName: readFlag(ctx.argv, "package"),
+        force: hasFlag(ctx.argv, "--force")
+    });
+    if (hasFlag(ctx.argv, "--plain")) {
+        return { exitCode: 0, stdout: formatInitPlain(result), stderr: "" };
+    }
+    return okJson(result);
+}
+async function handleCheck(ctx) {
+    const [{ loadBenchConfig }, { buildManifest }, { formatBenchCheckPlain, runBenchCheck }] = await Promise.all([import("./config.js"), import("./manifest.js"), import("./rails.js")]);
+    const config = await loadBenchConfig(ctx.rootDir);
+    const manifest = buildManifest({
+        rootDir: ctx.rootDir,
+        storyGlobs: config.stories,
+        tokensManifest: ctx.tokensManifest ?? config.tokensManifest,
+        compose: config.composed
+    });
+    const thresholdRaw = readFlag(ctx.argv, "duplicate-threshold");
+    const duplicateThreshold = thresholdRaw ? Number(thresholdRaw) : undefined;
+    const report = await runBenchCheck({
+        rootDir: ctx.rootDir,
+        config,
+        manifest,
+        docsDir: readFlag(ctx.argv, "docs-dir") ?? "docs",
+        allowMissingDocs: hasFlag(ctx.argv, "--allow-missing"),
+        duplicateThreshold: duplicateThreshold !== undefined && Number.isFinite(duplicateThreshold)
+            ? duplicateThreshold
+            : undefined,
+        strictDuplicates: hasFlag(ctx.argv, "--strict-duplicates")
+    });
+    let verifyResult;
+    if (hasFlag(ctx.argv, "--verify", "--verify-all")) {
+        const verifyFlag = hasFlag(ctx.argv, "--verify-all") ? "--all" : "--changed";
+        verifyResult = await handleBrowserCommand("verify", ctx.rootDir, [
+            "verify",
+            verifyFlag,
+            "--responsive",
+            ...ctx.argv.slice(1)
+        ]);
+    }
+    const ok = report.ok && (verifyResult ? verifyResult.exitCode === 0 : true);
+    if (hasFlag(ctx.argv, "--plain")) {
+        const verifyNote = verifyResult
+            ? `\nVerify (${hasFlag(ctx.argv, "--verify-all") ? "all" : "changed"} --responsive): ${verifyResult.exitCode === 0 ? "PASSED" : "FAILED"}\n`
+            : "";
+        return {
+            exitCode: ok ? 0 : 1,
+            stdout: `${formatBenchCheckPlain(report)}${verifyNote}`,
+            stderr: ""
+        };
+    }
+    return {
+        exitCode: ok ? 0 : 1,
+        stdout: `${JSON.stringify({ ok, data: { ...report, ...(verifyResult ? { verifyPassed: verifyResult.exitCode === 0 } : {}) } }, null, 2)}\n`,
+        stderr: ""
+    };
+}
 const COMMAND_HANDLERS = new Map([
+    ["init", handleInit],
+    ["check", handleCheck],
     ["dev", handleDev],
     ["build", handleBuild],
     ["audit", handleAudit],

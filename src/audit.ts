@@ -84,6 +84,15 @@ export function auditDesignSystemUsage(options: {
   }
 
   const knownComponents = new Set(options.manifest.components.map((component) => component.name))
+  const componentOwnersByFile = new Map<string, Set<string>>()
+  for (const component of options.manifest.components) {
+    if (component.componentFile && !component.source) {
+      const normalized = component.componentFile.replaceAll("\\", "/")
+      const set = componentOwnersByFile.get(normalized) ?? new Set<string>()
+      set.add(component.name)
+      componentOwnersByFile.set(normalized, set)
+    }
+  }
   const pkgLabel = options.packageName ? ` from "${options.packageName}"` : ""
   const issues: Array<AuditIssue> = []
 
@@ -111,12 +120,15 @@ export function auditDesignSystemUsage(options: {
       }
 
       if (isTsx) {
+        const ownedHere = componentOwnersByFile.get(relPath)
         for (const entry of RAW_TAG_MAP) {
           if (!entry.re.test(lineText)) {
             continue
           }
-          const matches = entry.componentHints.filter((hint) => knownComponents.has(hint))
-          if (matches.length > 0) {
+          const matches = entry.componentHints.filter(
+            (hint) => knownComponents.has(hint) && !ownedHere?.has(hint)
+          )
+          if (matches.length > 0 && !entry.componentHints.some((hint) => ownedHere?.has(hint))) {
             issues.push({
               file: relPath,
               line: index + 1,

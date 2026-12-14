@@ -301,11 +301,11 @@ function collectSkeletonFromExpr(expr, ctx, out) {
         return;
     }
     if (expr.type === "ConditionalExpression") {
-        ctx.conditionalBranches += 1;
         const branches = [];
         collectSkeletonFromExpr(expr.consequent, ctx, branches);
         collectSkeletonFromExpr(expr.alternate, ctx, branches);
         if (branches.length > 0) {
+            ctx.conditionalBranches += 1;
             const size = 1 + branches.reduce((s, n) => s + n.size, 0);
             out.push({
                 tag: "Cond",

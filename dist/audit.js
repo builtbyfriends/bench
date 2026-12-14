@@ -47,6 +47,15 @@ export function auditDesignSystemUsage(options) {
         collectFiles(scanRoot, files);
     }
     const knownComponents = new Set(options.manifest.components.map((component) => component.name));
+    const componentOwnersByFile = new Map();
+    for (const component of options.manifest.components) {
+        if (component.componentFile && !component.source) {
+            const normalized = component.componentFile.replaceAll("\\", "/");
+            const set = componentOwnersByFile.get(normalized) ?? new Set();
+            set.add(component.name);
+            componentOwnersByFile.set(normalized, set);
+        }
+    }
     const pkgLabel = options.packageName ? ` from "${options.packageName}"` : "";
     const issues = [];
     for (const file of files) {
@@ -70,12 +79,13 @@ export function auditDesignSystemUsage(options) {
                 });
             }
             if (isTsx) {
+                const ownedHere = componentOwnersByFile.get(relPath);
                 for (const entry of RAW_TAG_MAP) {
                     if (!entry.re.test(lineText)) {
                         continue;
                     }
-                    const matches = entry.componentHints.filter((hint) => knownComponents.has(hint));
-                    if (matches.length > 0) {
+                    const matches = entry.componentHints.filter((hint) => knownComponents.has(hint) && !ownedHere?.has(hint));
+                    if (matches.length > 0 && !entry.componentHints.some((hint) => ownedHere?.has(hint))) {
                         issues.push({
                             file: relPath,
                             line: index + 1,
