@@ -326,11 +326,17 @@ function collectSkeletonFromExpr(expr, ctx, out) {
         return;
     }
     if (expr.type === "ConditionalExpression") {
-        const branches = [];
-        collectSkeletonFromExpr(expr.consequent, ctx, branches);
-        collectSkeletonFromExpr(expr.alternate, ctx, branches);
+        const consequentBranches = [];
+        const alternateBranches = [];
+        collectSkeletonFromExpr(expr.consequent, ctx, consequentBranches);
+        collectSkeletonFromExpr(expr.alternate, ctx, alternateBranches);
+        const branches = [...consequentBranches, ...alternateBranches];
         if (branches.length > 0) {
-            ctx.conditionalBranches += 1;
+            // Only count true two-way structural branching (`cond ? <ModeA /> : <ModeB />`),
+            // not optional-field presence guards (`phone ? <Text>{phone}</Text> : null`).
+            if (consequentBranches.length > 0 && alternateBranches.length > 0) {
+                ctx.conditionalBranches += 1;
+            }
             const size = 1 + branches.reduce((s, n) => s + n.size, 0);
             out.push({
                 tag: "Cond",
@@ -349,7 +355,7 @@ function collectSkeletonFromExpr(expr, ctx, out) {
             const branches = [];
             collectSkeletonFromExpr(expr.right, ctx, branches);
             if (branches.length > 0) {
-                ctx.conditionalBranches += 1;
+                // Optional-presence guards (`subtitle && <Text>...</Text>`) do not count as multi-mode branching.
                 const size = 1 + branches.reduce((s, n) => s + n.size, 0);
                 out.push({
                     tag: "Cond",

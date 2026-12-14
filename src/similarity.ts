@@ -14,6 +14,7 @@ export type AlignmentRecommendationKind =
   | "merge-or-unify"
   | "extract-shared-composition"
   | "keep-separate-with-shared-primitive"
+  | "already-aligned"
 
 export type SimilarComponentPair = {
   a: { id: string; name: string; title: string; layer: ComponentLayer; file: string }
@@ -32,6 +33,7 @@ export type SimilarComponentPair = {
   onlyInAProps: ReadonlyArray<string>
   onlyInBProps: ReadonlyArray<string>
   sharedTokens: ReadonlyArray<string>
+  sharedShells?: ReadonlyArray<string> | undefined
   recommendation: AlignmentRecommendationKind
   rationale: string
 }
@@ -398,14 +400,67 @@ function dHashSimilarity(a: bigint, b: bigint): number {
   return Number(((64 - dist) / 64).toFixed(3))
 }
 
+const GENERIC_LAYOUT_AND_ATOM_TAGS = new Set([
+  "Box",
+  "Stack",
+  "VStack",
+  "HStack",
+  "Inline",
+  "Flex",
+  "Grid",
+  "Surface",
+  "Container",
+  "Section",
+  "Spacer",
+  "Divider",
+  "Text",
+  "Heading",
+  "Label",
+  "Icon",
+  "Button",
+  "IconButton",
+  "Link",
+  "Badge",
+  "Chip",
+  "Avatar",
+  "Spinner",
+  "Fragment",
+  "Cond",
+  "Map"
+])
+
+function collectOuterShellTags(nodes: ReadonlyArray<SkeletonNode>, depth = 0, out = new Set<string>()): Set<string> {
+  if (depth > 1) return out
+  for (const node of nodes) {
+    if (/^[A-Z]/.test(node.tag) && !GENERIC_LAYOUT_AND_ATOM_TAGS.has(node.tag)) {
+      out.add(node.tag)
+    }
+    collectOuterShellTags(node.children, depth + 1, out)
+  }
+  return out
+}
+
+function findSharedShellTags(nodeA: ComponentGraphNode, nodeB: ComponentGraphNode): Array<string> {
+  const shellsA = collectOuterShellTags(nodeA.skeleton)
+  const shellsB = collectOuterShellTags(nodeB.skeleton)
+  return [...shellsA].filter((tag) => shellsB.has(tag)).toSorted()
+}
+
 function classifyRecommendation(
   nodeA: ComponentGraphNode,
   nodeB: ComponentGraphNode,
   onlyInAProps: ReadonlyArray<string>,
   onlyInBProps: ReadonlyArray<string>,
-  combinedScore: number
+  combinedScore: number,
+  sharedShells: ReadonlyArray<string>
 ): { recommendation: AlignmentRecommendationKind; rationale: string } {
   const divergingPropCount = onlyInAProps.length + onlyInBProps.length
+  if (sharedShells.length > 0 && divergingPropCount >= 2) {
+    return {
+      recommendation: "already-aligned",
+      rationale: `${nodeA.name} and ${nodeB.name} already compose the shared shell ${sharedShells.map((s) => `<${s}>`).join(", ")} while keeping distinct domain contracts (${divergingPropCount} differing props). No further extraction needed.`
+    }
+  }
   if (combinedScore >= 0.8 && divergingPropCount <= 3) {
     return {
       recommendation: "merge-or-unify",
@@ -549,12 +604,14 @@ export async function findSimilarComponents(options: FindSimilarOptions): Promis
       const tokensB = new Set(nodeB.style.cssVariables)
       const sharedTokens = nodeA.style.cssVariables.filter((tok) => tokensB.has(tok))
 
+      const sharedShells = findSharedShellTags(nodeA, nodeB)
       const { recommendation, rationale } = classifyRecommendation(
         nodeA,
         nodeB,
         onlyInAProps,
         onlyInBProps,
-        combinedScore
+        combinedScore,
+        sharedShells
       )
 
       pairs.push({
@@ -586,6 +643,7 @@ export async function findSimilarComponents(options: FindSimilarOptions): Promis
         onlyInAProps,
         onlyInBProps,
         sharedTokens,
+        ...(sharedShells.length > 0 ? { sharedShells } : {}),
         recommendation,
         rationale
       })

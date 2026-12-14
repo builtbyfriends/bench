@@ -299,8 +299,58 @@ function dHashSimilarity(a, b) {
     }
     return Number(((64 - dist) / 64).toFixed(3));
 }
-function classifyRecommendation(nodeA, nodeB, onlyInAProps, onlyInBProps, combinedScore) {
+const GENERIC_LAYOUT_AND_ATOM_TAGS = new Set([
+    "Box",
+    "Stack",
+    "VStack",
+    "HStack",
+    "Inline",
+    "Flex",
+    "Grid",
+    "Surface",
+    "Container",
+    "Section",
+    "Spacer",
+    "Divider",
+    "Text",
+    "Heading",
+    "Label",
+    "Icon",
+    "Button",
+    "IconButton",
+    "Link",
+    "Badge",
+    "Chip",
+    "Avatar",
+    "Spinner",
+    "Fragment",
+    "Cond",
+    "Map"
+]);
+function collectOuterShellTags(nodes, depth = 0, out = new Set()) {
+    if (depth > 1)
+        return out;
+    for (const node of nodes) {
+        if (/^[A-Z]/.test(node.tag) && !GENERIC_LAYOUT_AND_ATOM_TAGS.has(node.tag)) {
+            out.add(node.tag);
+        }
+        collectOuterShellTags(node.children, depth + 1, out);
+    }
+    return out;
+}
+function findSharedShellTags(nodeA, nodeB) {
+    const shellsA = collectOuterShellTags(nodeA.skeleton);
+    const shellsB = collectOuterShellTags(nodeB.skeleton);
+    return [...shellsA].filter((tag) => shellsB.has(tag)).toSorted();
+}
+function classifyRecommendation(nodeA, nodeB, onlyInAProps, onlyInBProps, combinedScore, sharedShells) {
     const divergingPropCount = onlyInAProps.length + onlyInBProps.length;
+    if (sharedShells.length > 0 && divergingPropCount >= 2) {
+        return {
+            recommendation: "already-aligned",
+            rationale: `${nodeA.name} and ${nodeB.name} already compose the shared shell ${sharedShells.map((s) => `<${s}>`).join(", ")} while keeping distinct domain contracts (${divergingPropCount} differing props). No further extraction needed.`
+        };
+    }
     if (combinedScore >= 0.8 && divergingPropCount <= 3) {
         return {
             recommendation: "merge-or-unify",
@@ -431,7 +481,8 @@ export async function findSimilarComponents(options) {
             const sharedDependencies = nodeA.uses.filter((dep) => usesB.has(dep));
             const tokensB = new Set(nodeB.style.cssVariables);
             const sharedTokens = nodeA.style.cssVariables.filter((tok) => tokensB.has(tok));
-            const { recommendation, rationale } = classifyRecommendation(nodeA, nodeB, onlyInAProps, onlyInBProps, combinedScore);
+            const sharedShells = findSharedShellTags(nodeA, nodeB);
+            const { recommendation, rationale } = classifyRecommendation(nodeA, nodeB, onlyInAProps, onlyInBProps, combinedScore, sharedShells);
             pairs.push({
                 a: {
                     id: nodeA.id,
@@ -461,6 +512,7 @@ export async function findSimilarComponents(options) {
                 onlyInAProps,
                 onlyInBProps,
                 sharedTokens,
+                ...(sharedShells.length > 0 ? { sharedShells } : {}),
                 recommendation,
                 rationale
             });

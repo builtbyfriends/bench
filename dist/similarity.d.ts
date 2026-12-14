@@ -1,6 +1,6 @@
 import type { ComponentLayer, CompositionGraph } from "./composition-graph.ts";
 import type { ComponentManifest } from "./manifest.ts";
-export type AlignmentRecommendationKind = "merge-or-unify" | "extract-shared-composition" | "keep-separate-with-shared-primitive";
+export type AlignmentRecommendationKind = "merge-or-unify" | "extract-shared-composition" | "keep-separate-with-shared-primitive" | "already-aligned";
 export type SimilarComponentPair = {
     a: {
         id: string;
@@ -30,6 +30,7 @@ export type SimilarComponentPair = {
     onlyInAProps: ReadonlyArray<string>;
     onlyInBProps: ReadonlyArray<string>;
     sharedTokens: ReadonlyArray<string>;
+    sharedShells?: ReadonlyArray<string> | undefined;
     recommendation: AlignmentRecommendationKind;
     rationale: string;
 };

@@ -54,15 +54,67 @@ function collectFiles(targetPath, out) {
         collectFiles(join(targetPath, entry.name), out);
     }
 }
+function globToRegExp(pattern) {
+    const normalized = pattern.replaceAll("\\", "/").replace(/^\.\//, "");
+    let regex = "^";
+    for (let i = 0; i < normalized.length; i += 1) {
+        const ch = normalized[i];
+        if (ch === "*") {
+            if (normalized[i + 1] === "*") {
+                const after = normalized[i + 2];
+                if (after === "/") {
+                    regex += "(?:.*/)?";
+                    i += 2;
+                }
+                else {
+                    regex += ".*";
+                    i += 1;
+                }
+            }
+            else {
+                regex += "[^/]*";
+            }
+        }
+        else if (ch === "?") {
+            regex += "[^/]";
+        }
+        else if (ch && /[.+^${}()|[\]\\]/.test(ch)) {
+            regex += `\\${ch}`;
+        }
+        else if (ch) {
+            regex += ch;
+        }
+    }
+    regex += "$";
+    return new RegExp(regex);
+}
+function buildIgnoreMatcher(patterns) {
+    if (!patterns || patterns.length === 0) {
+        return () => false;
+    }
+    const bunGlobal = globalThis.Bun;
+    const matchers = patterns.map((raw) => {
+        const normalized = raw.replaceAll("\\", "/").replace(/^\.\//, "");
+        if (bunGlobal?.Glob) {
+            const glob = new bunGlobal.Glob(normalized);
+            return (rel) => glob.match(rel) || rel === normalized || rel.startsWith(`${normalized.replace(/\/$/, "")}/`);
+        }
+        const re = globToRegExp(normalized);
+        return (rel) => re.test(rel) || rel === normalized || rel.startsWith(`${normalized.replace(/\/$/, "")}/`);
+    });
+    return (relPath) => matchers.some((match) => match(relPath));
+}
 export function auditDesignSystemUsage(options) {
     const absRoot = resolve(options.rootDir);
     const scanRoots = options.paths && options.paths.length > 0
         ? options.paths.map((item) => resolve(absRoot, item))
         : [resolve(absRoot, "src")];
+    const isIgnored = buildIgnoreMatcher(options.ignore);
     const files = [];
     for (const scanRoot of scanRoots) {
         collectFiles(scanRoot, files);
     }
+    const activeFiles = files.filter((file) => !isIgnored(relative(absRoot, file).replaceAll("\\", "/")));
     const knownComponents = new Set(options.manifest.components.map((component) => component.name));
     const componentOwnersByFile = new Map();
     for (const component of options.manifest.components) {
@@ -75,7 +127,7 @@ export function auditDesignSystemUsage(options) {
     }
     const pkgLabel = options.packageName ? ` from "${options.packageName}"` : "";
     const issues = [];
-    for (const file of files) {
+    for (const file of activeFiles) {
         const relPath = relative(absRoot, file).replaceAll("\\", "/");
         const isTsx = file.endsWith(".tsx");
         const lines = readFileSync(file, "utf8").split(/\r?\n/);
@@ -144,7 +196,7 @@ export function auditDesignSystemUsage(options) {
     }
     return {
         rootDir: absRoot,
-        filesScanned: files.length,
+        filesScanned: activeFiles.length,
         issueCount: issues.length,
         issues
     };

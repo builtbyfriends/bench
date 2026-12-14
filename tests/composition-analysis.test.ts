@@ -420,4 +420,112 @@ describe("Composition graph, similarity engine, palette, and closed-world valida
     expect(graph.smells.filter((s) => s.component === "TextField" && s.code === "prop-bloat")).toHaveLength(0)
     expect(graph.smells.filter((s) => s.component === "TableCell" && s.code === "boolean-prop-soup")).toHaveLength(0)
   })
+
+  it("ignores optional-field guards in conditional-jsx-branching while catching true two-way branching, and marks blocks sharing an extracted local shell as already-aligned", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bench-refine-"))
+    tempDirs.push(dir)
+    mkdirSync(join(dir, "src"), { recursive: true })
+
+    // ContactCard: 6 optional-field presence guards (x ? <span/> : null and x && <span/>) -> NOT multi-mode branching
+    writeFileSync(
+      join(dir, "src/ContactCard.tsx"),
+      `export type ContactCardProps = { name: string; phone?: string; email?: string; subtitle?: string; badge?: string; address?: string; notes?: string };
+export function ContactCard({ name, phone, email, subtitle, badge, address, notes }: ContactCardProps) {
+  return (
+    <div data-slot="contact-card">
+      <strong>{name}</strong>
+      {phone ? <span>{phone}</span> : null}
+      {email ? <span>{email}</span> : null}
+      {subtitle ? <span>{subtitle}</span> : undefined}
+      {badge && <span>{badge}</span>}
+      {address && <span>{address}</span>}
+      {notes && <p>{notes}</p>}
+    </div>
+  );
+}
+`,
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/ContactCard.stories.tsx"),
+      `import { ContactCard } from "./ContactCard";\nexport default { title: "Blocks/Contact Card", component: ContactCard, args: { name: "Ada" } };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    // ModeSwitcher: 4 genuine two-way structural branches (cond ? <A/> : <B/>) -> MUST trigger conditional-jsx-branching
+    writeFileSync(
+      join(dir, "src/ModeSwitcher.tsx"),
+      `export type ModeSwitcherProps = { mode: "a" | "b"; compact: boolean; editable: boolean; dense: boolean };
+export function ModeSwitcher({ mode, compact, editable, dense }: ModeSwitcherProps) {
+  return (
+    <div data-slot="mode-switcher">
+      {mode === "a" ? <section>A</section> : <article>B</article>}
+      {compact ? <span>Compact</span> : <div>Full</div>}
+      {editable ? <form>Edit</form> : <p>Read</p>}
+      {dense ? <ul><li>Dense</li></ul> : <ol><li>Roomy</li></ol>}
+    </div>
+  );
+}
+`,
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/ModeSwitcher.stories.tsx"),
+      `import { ModeSwitcher } from "./ModeSwitcher";\nexport default { title: "Blocks/Mode Switcher", component: ModeSwitcher, args: { mode: "a", compact: false, editable: false, dense: false } };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    // EmailCell + PropertyCell both already wrap extracted local helper <CellPopoverShell> with distinct domain props
+    writeFileSync(
+      join(dir, "src/domain-cells.tsx"),
+      `import type { ReactNode } from "react";
+function CellPopoverShell({ trigger, preview }: { trigger: ReactNode; preview: ReactNode }) {
+  return <div data-slot="cell-popover">{trigger}<div>{preview}</div></div>;
+}
+export type EmailCellProps = { email: string; verified: boolean; onSendEmail?: () => void };
+export function EmailCell({ email, verified }: EmailCellProps) {
+  return <CellPopoverShell trigger={<span>{email}</span>} preview={<span>{verified ? "Verified" : "Unverified"}</span>} />;
+}
+export type PropertyCellProps = { address: string; unitCount: number; onOpenProperty?: () => void };
+export function PropertyCell({ address, unitCount }: PropertyCellProps) {
+  return <CellPopoverShell trigger={<span>{address}</span>} preview={<span>{unitCount}</span>} />;
+}
+`,
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/EmailCell.stories.tsx"),
+      `import { EmailCell } from "./domain-cells";\nexport default { title: "Blocks/Email Cell", component: EmailCell, args: { email: "a@b.co", verified: true } };\nexport const Default = {};\n`,
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/PropertyCell.stories.tsx"),
+      `import { PropertyCell } from "./domain-cells";\nexport default { title: "Blocks/Property Cell", component: PropertyCell, args: { address: "101 Main", unitCount: 4 } };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    const manifest = buildManifest({ rootDir: dir })
+    const graph = buildCompositionGraph(dir, manifest)
+
+    // ContactCard has 0 multi-mode branches (optional guards ignored)
+    const contactNode = graph.nodes.find((n) => n.name === "ContactCard")
+    expect(contactNode?.conditionalBranches).toBe(0)
+    expect(graph.smells.filter((s) => s.component === "ContactCard" && s.code === "conditional-jsx-branching")).toHaveLength(0)
+
+    // ModeSwitcher has 4 true two-way branches -> flagged
+    const modeNode = graph.nodes.find((n) => n.name === "ModeSwitcher")
+    expect(modeNode?.conditionalBranches).toBe(4)
+    expect(graph.smells.filter((s) => s.component === "ModeSwitcher" && s.code === "conditional-jsx-branching")).toHaveLength(1)
+
+    // EmailCell <-> PropertyCell recognized as already-aligned via <CellPopoverShell>
+    const sim = await findSimilarComponents({ rootDir: dir, manifest, graph, layer: "Blocks", minScore: 0.3 })
+    const pair = sim.candidatePairs.find(
+      (p) =>
+        (p.a.name === "EmailCell" && p.b.name === "PropertyCell") ||
+        (p.a.name === "PropertyCell" && p.b.name === "EmailCell")
+    )
+    expect(pair).toBeDefined()
+    expect(pair?.sharedShells).toEqual(["CellPopoverShell"])
+    expect(pair?.recommendation).toBe("already-aligned")
+  })
 })

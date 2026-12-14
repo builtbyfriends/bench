@@ -1565,6 +1565,7 @@ async function handleAudit(ctx: CommandContext): Promise<CliResult> {
     rootDir: ctx.rootDir,
     manifest,
     paths,
+    ignore: config.auditIgnore,
     packageName: readFlag(ctx.argv, "package") ?? config.packageName,
     api: config.api
   })

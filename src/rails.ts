@@ -574,6 +574,7 @@ export async function runBenchCheck(options: BenchCheckOptions): Promise<BenchCh
     rootDir: options.rootDir,
     manifest: options.manifest,
     paths: options.config.auditPaths,
+    ignore: options.config.auditIgnore,
     packageName: options.config.packageName,
     api: options.config.api
   })
@@ -586,9 +587,12 @@ export async function runBenchCheck(options: BenchCheckOptions): Promise<BenchCh
     minScore: duplicateThreshold
   })
 
+  const actionableDuplicates = similar.candidatePairs.filter(
+    (pair) => pair.recommendation !== "already-aligned"
+  )
   const graphOk =
     graph.layerInversions.length === 0 && graph.cycles.length === 0 && graph.smells.length === 0
-  const duplicatesOk = options.strictDuplicates ? similar.candidatePairs.length === 0 : true
+  const duplicatesOk = options.strictDuplicates ? actionableDuplicates.length === 0 : true
   const ok = docs.ok && audit.issueCount === 0 && graphOk && duplicatesOk
 
   return {
@@ -603,7 +607,7 @@ export async function runBenchCheck(options: BenchCheckOptions): Promise<BenchCh
       layerInversions: graph.layerInversions.length,
       cycles: graph.cycles.length,
       smells: graph.smells.length,
-      duplicateBlocks: similar.candidatePairs.length
+      duplicateBlocks: actionableDuplicates.length
     },
     docs,
     audit,
@@ -616,7 +620,7 @@ export async function runBenchCheck(options: BenchCheckOptions): Promise<BenchCh
     },
     similar: {
       threshold: duplicateThreshold,
-      duplicateBlocks: similar.candidatePairs
+      duplicateBlocks: actionableDuplicates
     }
   }
 }

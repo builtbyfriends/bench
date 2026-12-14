@@ -62,6 +62,11 @@ function parseBenchConfig(raw, configFile) {
             throw new Error(`Invalid Bench config in ${configFile}: auditPaths must be string[]`);
         out.auditPaths = obj.auditPaths;
     }
+    if (obj.auditIgnore !== undefined) {
+        if (!isStringArray(obj.auditIgnore))
+            throw new Error(`Invalid Bench config in ${configFile}: auditIgnore must be string[]`);
+        out.auditIgnore = obj.auditIgnore;
+    }
     if (obj.requireDocs !== undefined) {
         if (typeof obj.requireDocs === "boolean") {
             out.requireDocs = obj.requireDocs;
@@ -250,6 +255,7 @@ export async function loadBenchConfig(rootDir, skipCompose = false) {
         tokensManifest: rawConfig.tokensManifest,
         port: rawConfig.port ?? 6062,
         auditPaths: rawConfig.auditPaths,
+        auditIgnore: rawConfig.auditIgnore,
         api: rawConfig.api,
         composed,
         requireDocs: rawConfig.requireDocs

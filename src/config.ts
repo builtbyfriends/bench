@@ -36,6 +36,7 @@ export type BenchConfig = {
   setup?: string | undefined
   port?: number | undefined
   auditPaths?: ReadonlyArray<string> | undefined
+  auditIgnore?: ReadonlyArray<string> | undefined
   api?: BenchApiRules | undefined
   compose?: ReadonlyArray<BenchComposeEntry> | undefined
   requireDocs?: boolean | ReadonlyArray<BenchLayer> | undefined
@@ -52,6 +53,7 @@ export type ResolvedBenchConfig = {
   tokensManifest?: string | undefined
   port: number
   auditPaths?: ReadonlyArray<string> | undefined
+  auditIgnore?: ReadonlyArray<string> | undefined
   api?: BenchApiRules | undefined
   composed: ReadonlyArray<ResolvedComposeSource>
   requireDocs?: boolean | ReadonlyArray<BenchLayer> | undefined
@@ -102,6 +104,10 @@ function parseBenchConfig(raw: unknown, configFile: string): BenchConfig {
   if (obj.auditPaths !== undefined) {
     if (!isStringArray(obj.auditPaths)) throw new Error(`Invalid Bench config in ${configFile}: auditPaths must be string[]`)
     out.auditPaths = obj.auditPaths
+  }
+  if (obj.auditIgnore !== undefined) {
+    if (!isStringArray(obj.auditIgnore)) throw new Error(`Invalid Bench config in ${configFile}: auditIgnore must be string[]`)
+    out.auditIgnore = obj.auditIgnore
   }
   if (obj.requireDocs !== undefined) {
     if (typeof obj.requireDocs === "boolean") {
@@ -309,6 +315,7 @@ export async function loadBenchConfig(
     tokensManifest: rawConfig.tokensManifest,
     port: rawConfig.port ?? 6062,
     auditPaths: rawConfig.auditPaths,
+    auditIgnore: rawConfig.auditIgnore,
     api: rawConfig.api,
     composed,
     requireDocs: rawConfig.requireDocs

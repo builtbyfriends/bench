@@ -84,10 +84,58 @@ function collectFiles(targetPath: string, out: Array<string>): void {
   }
 }
 
+function globToRegExp(pattern: string): RegExp {
+  const normalized = pattern.replaceAll("\\", "/").replace(/^\.\//, "")
+  let regex = "^"
+  for (let i = 0; i < normalized.length; i += 1) {
+    const ch = normalized[i]
+    if (ch === "*") {
+      if (normalized[i + 1] === "*") {
+        const after = normalized[i + 2]
+        if (after === "/") {
+          regex += "(?:.*/)?"
+          i += 2
+        } else {
+          regex += ".*"
+          i += 1
+        }
+      } else {
+        regex += "[^/]*"
+      }
+    } else if (ch === "?") {
+      regex += "[^/]"
+    } else if (ch && /[.+^${}()|[\]\\]/.test(ch)) {
+      regex += `\\${ch}`
+    } else if (ch) {
+      regex += ch
+    }
+  }
+  regex += "$"
+  return new RegExp(regex)
+}
+
+function buildIgnoreMatcher(patterns: ReadonlyArray<string> | undefined): (relPath: string) => boolean {
+  if (!patterns || patterns.length === 0) {
+    return () => false
+  }
+  const bunGlobal = (globalThis as { Bun?: { Glob?: new (p: string) => { match(s: string): boolean } } }).Bun
+  const matchers = patterns.map((raw) => {
+    const normalized = raw.replaceAll("\\", "/").replace(/^\.\//, "")
+    if (bunGlobal?.Glob) {
+      const glob = new bunGlobal.Glob(normalized)
+      return (rel: string) => glob.match(rel) || rel === normalized || rel.startsWith(`${normalized.replace(/\/$/, "")}/`)
+    }
+    const re = globToRegExp(normalized)
+    return (rel: string) => re.test(rel) || rel === normalized || rel.startsWith(`${normalized.replace(/\/$/, "")}/`)
+  })
+  return (relPath: string) => matchers.some((match) => match(relPath))
+}
+
 export function auditDesignSystemUsage(options: {
   rootDir: string
   manifest: ComponentManifest
   paths?: ReadonlyArray<string> | undefined
+  ignore?: ReadonlyArray<string> | undefined
   packageName?: string | undefined
   api?: BenchApiRules | undefined
 }): AuditReport {
@@ -96,11 +144,13 @@ export function auditDesignSystemUsage(options: {
     options.paths && options.paths.length > 0
       ? options.paths.map((item) => resolve(absRoot, item))
       : [resolve(absRoot, "src")]
+  const isIgnored = buildIgnoreMatcher(options.ignore)
 
   const files: Array<string> = []
   for (const scanRoot of scanRoots) {
     collectFiles(scanRoot, files)
   }
+  const activeFiles = files.filter((file) => !isIgnored(relative(absRoot, file).replaceAll("\\", "/")))
 
   const knownComponents = new Set(options.manifest.components.map((component) => component.name))
   const componentOwnersByFile = new Map<string, Set<string>>()
@@ -115,7 +165,7 @@ export function auditDesignSystemUsage(options: {
   const pkgLabel = options.packageName ? ` from "${options.packageName}"` : ""
   const issues: Array<AuditIssue> = []
 
-  for (const file of files) {
+  for (const file of activeFiles) {
     const relPath = relative(absRoot, file).replaceAll("\\", "/")
     const isTsx = file.endsWith(".tsx")
     const lines = readFileSync(file, "utf8").split(/\r?\n/)
@@ -191,7 +241,7 @@ export function auditDesignSystemUsage(options: {
 
   return {
     rootDir: absRoot,
-    filesScanned: files.length,
+    filesScanned: activeFiles.length,
     issueCount: issues.length,
     issues
   }

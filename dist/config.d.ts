@@ -25,6 +25,7 @@ export type BenchConfig = {
     setup?: string | undefined;
     port?: number | undefined;
     auditPaths?: ReadonlyArray<string> | undefined;
+    auditIgnore?: ReadonlyArray<string> | undefined;
     api?: BenchApiRules | undefined;
     compose?: ReadonlyArray<BenchComposeEntry> | undefined;
     requireDocs?: boolean | ReadonlyArray<BenchLayer> | undefined;
@@ -40,6 +41,7 @@ export type ResolvedBenchConfig = {
     tokensManifest?: string | undefined;
     port: number;
     auditPaths?: ReadonlyArray<string> | undefined;
+    auditIgnore?: ReadonlyArray<string> | undefined;
     api?: BenchApiRules | undefined;
     composed: ReadonlyArray<ResolvedComposeSource>;
     requireDocs?: boolean | ReadonlyArray<BenchLayer> | undefined;

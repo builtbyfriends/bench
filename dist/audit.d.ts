@@ -18,6 +18,7 @@ export declare function auditDesignSystemUsage(options: {
     rootDir: string;
     manifest: ComponentManifest;
     paths?: ReadonlyArray<string> | undefined;
+    ignore?: ReadonlyArray<string> | undefined;
     packageName?: string | undefined;
     api?: BenchApiRules | undefined;
 }): AuditReport;

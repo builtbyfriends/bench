@@ -1320,6 +1320,7 @@ async function handleAudit(ctx) {
         rootDir: ctx.rootDir,
         manifest,
         paths,
+        ignore: config.auditIgnore,
         packageName: readFlag(ctx.argv, "package") ?? config.packageName,
         api: config.api
     });

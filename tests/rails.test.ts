@@ -117,6 +117,46 @@ describe("Bench Rails (bench init + bench check)", () => {
     expect(checkRes.stdout).toContain("Bench Rails Check: PASSED")
   })
 
+  it("supports auditIgnore in bench.config.json to allowlist legacy files while still flagging active ones", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bench-audit-ignore-"))
+    tempDirs.push(dir)
+
+    await runCli(["init", "--root", dir])
+    mkdirSync(join(dir, "src/legacy"), { recursive: true })
+    writeFileSync(
+      join(dir, "src/legacy/OldPage.tsx"),
+      'export function OldPage() { return <button style={{ color: "#ff0000" }}>Legacy</button> }\n',
+      "utf8"
+    )
+
+    // Without auditIgnore, bench check fails on the legacy file
+    const failRes = await runCli(["check", "--plain", "--root", dir])
+    expect(failRes.exitCode).toBe(1)
+    expect(failRes.stdout).toContain("OldPage.tsx")
+
+    // With auditIgnore covering src/legacy/**, bench check passes
+    const cfgPath = join(dir, "bench.config.json")
+    const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as Record<string, unknown>
+    cfg.auditIgnore = ["src/legacy/**"]
+    writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), "utf8")
+
+    const passRes = await runCli(["check", "--plain", "--root", dir])
+    expect(passRes.exitCode).toBe(0)
+    expect(passRes.stdout).toContain("Bench Rails Check: PASSED")
+
+    // Non-ignored files are still audited and fail
+    mkdirSync(join(dir, "src/active"), { recursive: true })
+    writeFileSync(
+      join(dir, "src/active/NewPage.tsx"),
+      'export function NewPage() { return <div style={{ color: "#123456" }}>Active</div> }\n',
+      "utf8"
+    )
+    const activeFailRes = await runCli(["check", "--plain", "--root", dir])
+    expect(activeFailRes.exitCode).toBe(1)
+    expect(activeFailRes.stdout).toContain("NewPage.tsx")
+    expect(activeFailRes.stdout).not.toContain("OldPage.tsx")
+  })
+
   it("formats verify failures clearly distinguishing stories not rendering and why", () => {
     const out = formatVerifyBatchPlain(
       {
