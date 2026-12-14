@@ -224,9 +224,10 @@ describe("Bench standalone design system", () => {
       />
     )
 
-    // Wide enough at 1200px in Fit mode -> sidebar docked
+    // Wide enough at 1200px in Fit mode -> sidebar docked with ui-sdk Resizable handle
     expect(container.querySelector(".bench-shell")?.getAttribute("data-sidebar")).toBe("docked")
     expect(container.querySelector('.bench-sidebar[data-mode="docked"]')).not.toBeNull()
+    expect(screen.getByRole("separator", { name: "Resize sidebar" })).toBeTruthy()
 
     // Switching to Desktop (1440px + 248px > 1200px) -> sidebar auto-hides
     fireEvent.click(screen.getByRole("radio", { name: "Desktop" }))

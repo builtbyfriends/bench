@@ -13,15 +13,57 @@ body,
   /* Shell layout */
   .bench-shell {
     position: relative;
-    display: grid;
-    grid-template-columns: var(--bench-sidebar-width) minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     height: 100vh;
     background: var(--bench-bg);
     overflow: hidden;
   }
 
-  .bench-shell[data-sidebar="hidden"] {
-    grid-template-columns: minmax(0, 1fr);
+  .bench-resizable {
+    flex: 1;
+    min-height: 0;
+    inline-size: 100%;
+  }
+
+  .bench-sidebar-panel,
+  .bench-main-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .bench-resize-handle {
+    position: relative;
+    inline-size: 1px;
+    background: var(--bench-border);
+    transition: background-color 120ms ease;
+  }
+
+  .bench-resize-handle::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: -1px;
+    inline-size: 3px;
+    background: transparent;
+    transition: background-color 120ms ease;
+  }
+
+  .bench-resize-handle[data-hovering]::after,
+  .bench-resize-handle[data-dragging]::after {
+    background: var(--bench-fg-muted);
+  }
+
+  .bench-resize-handle:focus-visible {
+    outline: 2px solid var(--bench-focus);
+    outline-offset: 0;
+  }
+
+  [data-slot="resizable"][data-dragging] .bench-frame {
+    pointer-events: none;
   }
 
   .bench-scrim {
@@ -34,9 +76,10 @@ body,
   .bench-sidebar {
     display: flex;
     flex-direction: column;
+    flex: 1;
+    min-width: 0;
     min-height: 0;
     background: var(--bench-surface);
-    border-inline-end: 1px solid var(--bench-border);
   }
 
   .bench-sidebar[data-mode="overlay"] {
@@ -45,6 +88,7 @@ body,
     z-index: 40;
     width: var(--bench-sidebar-width);
     max-width: calc(100vw - 48px);
+    border-inline-end: 1px solid var(--bench-border);
     box-shadow: var(--bench-shadow-md);
   }
 
@@ -139,6 +183,8 @@ body,
     position: relative;
     display: flex;
     flex-direction: column;
+    flex: 1;
+    inline-size: 100%;
     min-width: 0;
     min-height: 0;
     background: var(--bench-bg);

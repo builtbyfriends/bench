@@ -3,6 +3,7 @@ import type { ErrorInfo, ReactElement, ReactNode, RefObject } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Input } from "@ui-sdk/react/input"
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox"
+import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable"
 import {
   SegmentedControl,
   SegmentedControlIndicator,
@@ -1068,20 +1069,58 @@ export function ViewerApp({
     )
   }
 
+  const mainContent = (
+    <main className="bench-main" aria-label="Preview">
+      <ViewerToolbar
+        title={frameTitle(target, pages, registry.manifest)}
+        theme={theme}
+        onThemeChange={changeTheme}
+        viewport={viewport}
+        onViewportChange={setViewport}
+        openHref={buildDocHref(target, theme)}
+        sidebarVisible={sidebarVisible}
+        onToggleSidebar={toggleSidebar}
+      />
+      <ViewerFrame
+        frameRef={iframeRef}
+        src={initialFrameSrc}
+        title={frameTitle(target, pages, registry.manifest)}
+        viewport={viewport}
+        onLoad={() => postTarget(iframeRef.current, target, theme)}
+      />
+    </main>
+  )
+
   return (
     <div className="bench-shell" data-bench-chrome="" data-sidebar={dockedVisible ? "docked" : "hidden"}>
       {dockedVisible ? (
-        <ViewerSidebar
-          title={registry.title}
-          query={query}
-          onQueryChange={setQuery}
-          groups={navGroups}
-          selectedKey={selectedKey}
-          onSelect={select}
-          searchInputRef={searchInputRef}
-          navRef={navRef}
-        />
-      ) : null}
+        <Resizable className="bench-resizable" autoSaveId="bench-sidebar">
+          <ResizablePanel
+            id="sidebar"
+            defaultSize="240px"
+            minSize="180px"
+            maxSize="420px"
+            className="bench-sidebar-panel"
+          >
+            <ViewerSidebar
+              title={registry.title}
+              query={query}
+              onQueryChange={setQuery}
+              groups={navGroups}
+              selectedKey={selectedKey}
+              onSelect={select}
+              searchInputRef={searchInputRef}
+              navRef={navRef}
+            />
+          </ResizablePanel>
+          <ResizableHandle aria-label="Resize sidebar" className="bench-resize-handle" />
+          <ResizablePanel id="main" minSize="320px" className="bench-main-panel">
+            {mainContent}
+          </ResizablePanel>
+        </Resizable>
+      ) : (
+        mainContent
+      )}
       {overlayVisible ? (
         <>
           <div className="bench-scrim" onClick={() => setManualSidebar(null)} aria-hidden="true" />
@@ -1098,25 +1137,6 @@ export function ViewerApp({
           />
         </>
       ) : null}
-      <main className="bench-main" aria-label="Preview">
-        <ViewerToolbar
-          title={frameTitle(target, pages, registry.manifest)}
-          theme={theme}
-          onThemeChange={changeTheme}
-          viewport={viewport}
-          onViewportChange={setViewport}
-          openHref={buildDocHref(target, theme)}
-          sidebarVisible={sidebarVisible}
-          onToggleSidebar={toggleSidebar}
-        />
-        <ViewerFrame
-          frameRef={iframeRef}
-          src={initialFrameSrc}
-          title={frameTitle(target, pages, registry.manifest)}
-          viewport={viewport}
-          onLoad={() => postTarget(iframeRef.current, target, theme)}
-        />
-      </main>
     </div>
   )
 }
