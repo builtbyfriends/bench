@@ -63,7 +63,7 @@ const ROOT_HELP = [
   "  manifest    Print or write the full component manifest JSON",
   "  render      Render a story in headless Chromium and save PNG/WebP/JPEG screenshot(s)",
   "  inspect     Run axe-core accessibility audit + ARIA snapshot on a story",
-  "  verify      Verify a story (or --changed stories) in light/dark mode (+ --responsive overflow check)",
+  "  verify      Verify a story (or --all / --changed) in light/dark mode (+ --responsive overflow check)",
   "  snapshot    Print current stories as batch JSONL lines to stdout",
   "  batch       Run multiple story checks from JSONL in one session until failed is 0",
   "  diff        Show added/removed components, stories, and prop changes vs git base",
@@ -274,6 +274,9 @@ function hasFlag(args: ReadonlyArray<string>, ...names: ReadonlyArray<string>): 
 }
 
 const BOOLEAN_FLAGS = new Set([
+  "--all",
+  "--changed",
+  "--responsive",
   "--plain",
   "--md",
   "--mdx",
@@ -296,7 +299,7 @@ function allPositionals(args: ReadonlyArray<string>): Array<string> {
     if (!arg) {
       continue
     }
-    if (arg.startsWith("-")) {
+    if (arg !== "-" && arg.startsWith("-")) {
       if (!arg.includes("=") && !BOOLEAN_FLAGS.has(arg)) {
         index += 1
       }
@@ -713,17 +716,21 @@ async function handleBrowserCommand(
   rootDir: string,
   args: ReadonlyArray<string>
 ): Promise<CliResult> {
+  const verifyAll = command === "verify" && hasFlag(args, "--all")
   const verifyChanged = command === "verify" && hasFlag(args, "--changed")
   const responsive = hasFlag(args, "--responsive")
   const storyId = firstPositional(args)
-  if (!verifyChanged && !storyId) {
+  if (!verifyAll && !verifyChanged && !storyId) {
     return failJson({
       code: "MISSING_ARGUMENT",
       message: `Missing <storyId> for ${command}.`,
       suggestions: [
         "Run `bench list` to see available story IDs.",
         ...(command === "verify"
-          ? ["Or run `bench verify --changed` to verify all git-affected stories."]
+          ? [
+              "Or run `bench verify --all` to verify every story in one headless browser session.",
+              "Or run `bench verify --changed` to verify all git-affected stories."
+            ]
           : [])
       ]
     })
@@ -743,14 +750,24 @@ async function handleBrowserCommand(
     if (command === "render") {
       return await runRender(pool, viewerUrl, storyId ?? "", outDir, args)
     }
-    if (verifyChanged) {
+    if (verifyAll || verifyChanged) {
       const base = readFlag(args, "base") ?? "HEAD"
-      const changed = findChangedStoriesAgainstGit(rootDir, base)
-      if (changed.affectedStories.length === 0) {
-        return okJson({ changed: true, base, verified: 0, passed: 0, failed: 0, results: [] })
+      const stories = verifyAll
+        ? buildManifest({ rootDir }).stories
+        : findChangedStoriesAgainstGit(rootDir, base).affectedStories
+      if (stories.length === 0) {
+        return okJson({
+          all: verifyAll,
+          changed: verifyChanged,
+          ...(verifyChanged ? { base } : {}),
+          verified: 0,
+          passed: 0,
+          failed: 0,
+          results: []
+        })
       }
       const results: Array<{ storyId: string; passed: boolean; error?: string }> = []
-      for (const story of changed.affectedStories) {
+      for (const story of stories) {
         const res = await runVerify(pool, viewerUrl, story.id, outDir, responsive)
         results.push({
           storyId: story.id,
@@ -760,8 +777,9 @@ async function handleBrowserCommand(
       }
       const failed = results.filter((item) => !item.passed).length
       const summary = {
-        changed: true,
-        base,
+        all: verifyAll,
+        changed: verifyChanged,
+        ...(verifyChanged ? { base } : {}),
         verified: results.length,
         passed: results.length - failed,
         failed,

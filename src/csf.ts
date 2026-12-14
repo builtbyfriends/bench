@@ -494,19 +494,46 @@ export type PlaygroundTarget = {
   args: Record<string, unknown>
 }
 
-/** The component a story file's meta names, with the meta's args as its starting props, for bench's live playground. */
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null
+}
+
+function firstStoryArgs(mod: Record<string, StoryModuleValue>): Record<string, unknown> {
+  const entries = Object.entries(mod).filter(([key]) => key !== "default")
+  const preferred =
+    entries.find(([key]) => /^(?:default|overview)$/i.test(key)) ?? entries[0]
+  if (!preferred) {
+    return {}
+  }
+  const value: unknown = preferred[1]
+  if (isPlainRecord(value)) {
+    const composed = value.composed
+    if (isPlainRecord(composed) && isPlainRecord(composed.args)) {
+      return { ...composed.args }
+    }
+    if (isPlainRecord(value.args)) {
+      return { ...value.args }
+    }
+  }
+  return {}
+}
+
+/** The component a story file's meta names, with the meta/default-story args as its starting props, for bench's live playground. */
 export function resolvePlaygroundTarget(mod: Record<string, StoryModuleValue>): PlaygroundTarget | null {
-  const meta: unknown = mod.default
-  if (typeof meta !== "object" || meta === null || !("component" in meta)) {
+  const rawMeta: unknown = mod.default
+  if (!isPlainRecord(rawMeta)) {
     return null
   }
+  const meta: Record<string, unknown> =
+    META_SYMBOL in rawMeta && isPlainRecord(rawMeta.input) ? rawMeta.input : rawMeta
   const component: unknown = meta.component
   if (typeof component !== "function") {
     return null
   }
-  const args: unknown = "args" in meta ? meta.args : undefined
+  const metaArgs = isPlainRecord(meta.args) ? meta.args : {}
+  const storyArgs = firstStoryArgs(mod)
   return {
     component: component as ComponentType<Record<string, unknown>>,
-    args: typeof args === "object" && args !== null ? { ...args } : {}
+    args: { ...metaArgs, ...storyArgs }
   }
 }

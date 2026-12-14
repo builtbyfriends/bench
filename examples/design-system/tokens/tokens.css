@@ -12,8 +12,8 @@
   --ds-solid-bg-hover: light-dark(oklch(0.28 0 0), oklch(0.86 0 0));
   --ds-solid-fg: light-dark(oklch(0.98 0 0), oklch(0.16 0 0));
 
-  --ds-destructive-bg: light-dark(oklch(0.55 0.21 27), oklch(0.62 0.20 27));
-  --ds-destructive-bg-hover: light-dark(oklch(0.48 0.21 27), oklch(0.56 0.20 27));
+  --ds-destructive-bg: light-dark(oklch(0.50 0.21 27), oklch(0.50 0.21 27));
+  --ds-destructive-bg-hover: light-dark(oklch(0.44 0.21 27), oklch(0.44 0.21 27));
   --ds-destructive-fg: oklch(0.99 0 0);
 
   --ds-focus: light-dark(oklch(0.20 0 0), oklch(0.92 0 0));

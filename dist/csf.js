@@ -228,20 +228,43 @@ export function resolveStoryExport(mod, exportName, globalDecorators = []) {
     }
     return resolveCsf3Object(exported, meta, exportName, globalDecorators);
 }
-/** The component a story file's meta names, with the meta's args as its starting props, for bench's live playground. */
+function isPlainRecord(value) {
+    return typeof value === "object" && value !== null;
+}
+function firstStoryArgs(mod) {
+    const entries = Object.entries(mod).filter(([key]) => key !== "default");
+    const preferred = entries.find(([key]) => /^(?:default|overview)$/i.test(key)) ?? entries[0];
+    if (!preferred) {
+        return {};
+    }
+    const value = preferred[1];
+    if (isPlainRecord(value)) {
+        const composed = value.composed;
+        if (isPlainRecord(composed) && isPlainRecord(composed.args)) {
+            return { ...composed.args };
+        }
+        if (isPlainRecord(value.args)) {
+            return { ...value.args };
+        }
+    }
+    return {};
+}
+/** The component a story file's meta names, with the meta/default-story args as its starting props, for bench's live playground. */
 export function resolvePlaygroundTarget(mod) {
-    const meta = mod.default;
-    if (typeof meta !== "object" || meta === null || !("component" in meta)) {
+    const rawMeta = mod.default;
+    if (!isPlainRecord(rawMeta)) {
         return null;
     }
+    const meta = META_SYMBOL in rawMeta && isPlainRecord(rawMeta.input) ? rawMeta.input : rawMeta;
     const component = meta.component;
     if (typeof component !== "function") {
         return null;
     }
-    const args = "args" in meta ? meta.args : undefined;
+    const metaArgs = isPlainRecord(meta.args) ? meta.args : {};
+    const storyArgs = firstStoryArgs(mod);
     return {
         component: component,
-        args: typeof args === "object" && args !== null ? { ...args } : {}
+        args: { ...metaArgs, ...storyArgs }
     };
 }
 //# sourceMappingURL=csf.js.map

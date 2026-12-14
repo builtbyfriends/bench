@@ -176,7 +176,7 @@ export type PlaygroundTarget = {
     component: ComponentType<Record<string, unknown>>;
     args: Record<string, unknown>;
 };
-/** The component a story file's meta names, with the meta's args as its starting props, for bench's live playground. */
+/** The component a story file's meta names, with the meta/default-story args as its starting props, for bench's live playground. */
 export declare function resolvePlaygroundTarget(mod: Record<string, StoryModuleValue>): PlaygroundTarget | null;
 export {};
 //# sourceMappingURL=csf.d.ts.map
