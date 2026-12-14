@@ -573,8 +573,10 @@
   }
 
   @scope (.bench-mdx) to ([data-bench-stage]) {
-    .bench-mdx pre {
+    :scope pre {
       margin: 0 0 var(--bench-space-4);
+      max-inline-size: 100%;
+      overflow-x: auto;
       font-family: var(--bench-font-mono);
       font-size: var(--bench-text-xs);
       line-height: 1.65;
@@ -582,19 +584,19 @@
       overflow-wrap: anywhere;
     }
 
-    .bench-mdx pre code {
+    :scope pre code {
       padding: 0;
       background: none;
     }
 
-    .bench-mdx code {
+    :scope code {
       padding: 0;
       background: none;
       font-family: var(--bench-font-mono);
       font-size: 0.875em;
     }
 
-    .bench-mdx pre.shiki {
+    :scope pre.shiki {
       background: none !important;
     }
   }
@@ -780,6 +782,8 @@
     flex-direction: column;
     gap: var(--bench-space-3);
     inline-size: calc(50% - var(--bench-space-10));
+    min-inline-size: 0;
+    max-inline-size: 100%;
     margin: 0 var(--bench-space-8) var(--bench-space-8) 0;
     vertical-align: top;
   }
@@ -821,6 +825,10 @@
 
   .bench-verdict pre {
     margin: 0;
+    max-inline-size: 100%;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   /* Playground: live component beside its controls. */
