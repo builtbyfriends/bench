@@ -146,11 +146,11 @@ function inspectTypePropsFromTsx(code) {
 function extractLabeledFiles(text) {
     const files = [];
     // Match either a markdown heading/bold path before a fence OR a fence with title="src/..." OR a first-line comment // src/...
-    const markerRe = /(?:^|\n)(?:(?:#{1,4}\s+|[*`]*)(src\/[A-Za-z0-9_./-]+\.(?:tsx|ts|mdx|md|css))[*`:\s]*\n+(`{3,4})[^\n]*\n|(`{3,4})(?:tsx|ts|mdx|md|css)?(?:\s+(?:title=)?["']?(src\/[A-Za-z0-9_./-]+\.(?:tsx|ts|mdx|md|css))["']?)?[^\n]*\n(?:(?:\/\/|\/\*|<!--)\s*(src\/[A-Za-z0-9_./-]+\.(?:tsx|ts|mdx|md|css))\s*(?:\*\/|-->)?\s*\n)?)/g;
+    const markerRe = /(?:^|\n)(?:(?:#{1,4}\s+|[*`]*)(src\/[A-Za-z0-9_./-]+\.(?:tsx|ts|mdx|md|css))[*`:\s]*\n+(`{3,4})[^\n]*\n|(`{3,4})(?:tsx|ts|mdx|md|css)?\s+(?:title=)?["']?(src\/[A-Za-z0-9_./-]+\.(?:tsx|ts|mdx|md|css))["']?[^\n]*\n|(`{3,4})(?:tsx|ts|mdx|md|css)?[^\n]*\n(?:\/\/|\/\*|<!--)\s*(src\/[A-Za-z0-9_./-]+\.(?:tsx|ts|mdx|md|css))\s*(?:\*\/|-->)?\s*\n)/g;
     const starts = [];
     for (const m of text.matchAll(markerRe)) {
-        const filePath = (m[1] ?? m[4] ?? m[5] ?? "").trim();
-        const fence = (m[2] ?? m[3] ?? "```").trim();
+        const filePath = (m[1] ?? m[4] ?? m[6] ?? "").trim();
+        const fence = (m[2] ?? m[3] ?? m[5] ?? "```").trim();
         if (!filePath)
             continue;
         starts.push({

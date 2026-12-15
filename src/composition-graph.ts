@@ -12,7 +12,7 @@ import type {
 import { fastHash64 } from "./bun-native.ts"
 import type { BenchGraphRules } from "./config.ts"
 import type { BenchLayer } from "./doc-sections.ts"
-import { resolveComponentDiskPath, slugify } from "./manifest.ts"
+import { resolveComponentDiskPath, resolveStoryDiskPath, slugify } from "./manifest.ts"
 import type { ComponentEntry, ComponentManifest, ComponentSource } from "./manifest.ts"
 
 export type ComponentLayer = "Tokens" | "Primitives" | "Components" | "Blocks" | "Examples" | "Unknown"
@@ -60,6 +60,8 @@ export type CompositionSmellCode =
   | "slot-escape-hatch-sprawl"
   | "conditional-jsx-branching"
   | "raw-html-reimplementation"
+  | "example-private-markup"
+  | "example-bypasses-blocks"
 
 export type CompositionSmell = {
   code: CompositionSmellCode
@@ -316,6 +318,7 @@ type WalkContext = {
   classTokens: Set<string>
   uiSdkPrimitives: Set<string>
   rawHtmlHotspots: Array<string>
+  examplePrivateSlots: Array<string>
   totalNonLayoutJsx: number
   dsOrUiSdkJsx: number
   conditionalBranches: number
@@ -394,6 +397,9 @@ function buildSkeletonFromElement(element: JSXElement, ctx: WalkContext): Skelet
   } else if (classified.kind === "html") {
     if (!LAYOUT_HTML_TAGS.has(tag)) {
       ctx.totalNonLayoutJsx += 1
+    }
+    if (ctx.layer === "Examples" && slot) {
+      ctx.examplePrivateSlots.push(`<${tag} data-slot="${slot}">`)
     }
     if (INTERACTIVE_HTML_TAGS.has(tag)) {
       // Components like ImageCard or Item legitimately render a slotted semantic <button data-slot="...">.
@@ -1032,7 +1038,9 @@ export function buildCompositionGraph(
   for (const component of manifest.components) {
     const id = slugify(component.title)
     const layer = layerForTitle(component.title)
-    const componentAbs = resolveComponentDiskPath(rootDir, component)
+    const componentAbs =
+      resolveComponentDiskPath(rootDir, component) ??
+      (layer === "Examples" ? resolveStoryDiskPath(rootDir, component.storyFile, component.source) : null)
     const source = componentAbs && existsSync(componentAbs) ? readFileSync(componentAbs, "utf8") : ""
 
     const ctx: WalkContext = {
@@ -1044,6 +1052,7 @@ export function buildCompositionGraph(
       classTokens: new Set(),
       uiSdkPrimitives: new Set(),
       rawHtmlHotspots: [],
+      examplePrivateSlots: [],
       totalNonLayoutJsx: 0,
       dsOrUiSdkJsx: 0,
       conditionalBranches: 0
@@ -1104,6 +1113,21 @@ export function buildCompositionGraph(
       knownDsNames,
       options
     )
+    const ignoredSmells = new Set(options?.rules?.ignoreSmells ?? [])
+    if (layer === "Examples" && !ignoredSmells.has("example-private-markup")) {
+      const privateMarkup = [...new Set([...ctx.examplePrivateSlots, ...ctx.rawHtmlHotspots])]
+      if (privateMarkup.length > 0) {
+        smells.push({
+          code: "example-private-markup",
+          component: component.name,
+          layer,
+          file: component.componentFile ?? component.storyFile,
+          message: `Example ${component.name} defines private markup (${privateMarkup.join(", ")}) that consumers cannot import.`,
+          suggestion:
+            "Extract private UI/data-slot markup into a real exported Primitive, Component, or Block so both Examples and app consumers compose the same component."
+        })
+      }
+    }
 
     rawNodes.push({
       id,
@@ -1120,11 +1144,33 @@ export function buildCompositionGraph(
 
   const usedByMap = new Map<string, Set<string>>()
   const nodeById = new Map(rawNodes.map((n) => [n.id, n]))
+  const hasBlocksLayer = rawNodes.some((n) => n.layer === "Blocks")
+  const ignoredSmellsGlobal = new Set(options?.rules?.ignoreSmells ?? [])
   for (const node of rawNodes) {
     for (const dep of node.uses) {
       const set = usedByMap.get(dep) ?? new Set<string>()
       set.add(node.id)
       usedByMap.set(dep, set)
+    }
+    if (
+      node.layer === "Examples" &&
+      hasBlocksLayer &&
+      !ignoredSmellsGlobal.has("example-bypasses-blocks")
+    ) {
+      const depLayers = node.uses.map((dep) => nodeById.get(dep)?.layer)
+      const blockCount = depLayers.filter((l) => l === "Blocks").length
+      const lowLevelCount = depLayers.filter((l) => l === "Primitives" || l === "Components").length
+      if (blockCount === 0 && lowLevelCount >= 4) {
+        node.smells.push({
+          code: "example-bypasses-blocks",
+          component: node.component.name,
+          layer: node.layer,
+          file: node.component.componentFile ?? node.component.storyFile,
+          message: `Example ${node.component.name} assembles ${lowLevelCount} low-level Primitives/Components with 0 Blocks.`,
+          suggestion:
+            "Extract the repeated composition into a reusable Blocks/* component and compose it here so app consumers can import the same Block."
+        })
+      }
     }
   }
 

@@ -14,7 +14,7 @@ export type SkeletonNode = {
     size: number;
     hash: string;
 };
-export type CompositionSmellCode = "boolean-prop-soup" | "prop-bloat" | "slot-escape-hatch-sprawl" | "conditional-jsx-branching" | "raw-html-reimplementation";
+export type CompositionSmellCode = "boolean-prop-soup" | "prop-bloat" | "slot-escape-hatch-sprawl" | "conditional-jsx-branching" | "raw-html-reimplementation" | "example-private-markup" | "example-bypasses-blocks";
 export type CompositionSmell = {
     code: CompositionSmellCode;
     component: string;

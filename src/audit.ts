@@ -7,6 +7,8 @@ import type { ComponentManifest } from "./manifest.ts"
 export type AuditRuleId =
   | "hardcoded-hex-color"
   | "raw-native-control"
+  | "private-data-slot"
+  | "inline-layout-style"
   | "optional-required-prop"
   | "forbidden-prop"
 
@@ -27,6 +29,10 @@ export type AuditReport = {
 
 const IGNORED_DIRS = new Set(["node_modules", ".git", "dist", "build", "out", "coverage", ".vite"])
 const HEX_COLOR_RE = /(?<![\w-])#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/
+const PRIVATE_DATA_SLOT_RE = /<[a-z][a-z0-9-]*\b[^>]*\bdata-slot\s*=\s*["']([^"']+)["']/
+const INLINE_LAYOUT_STYLE_RE =
+  /\bstyle\s*=\s*\{\{[^}]*\b(?:display|flexDirection|alignItems|justifyContent|gap|rowGap|columnGap|padding(?:Top|Bottom|Left|Right|Inline(?:Start|End)?|Block(?:Start|End)?)?|margin(?:Top|Bottom|Left|Right|Inline(?:Start|End)?|Block(?:Start|End)?)?|border(?:Radius|Top|Bottom|Left|Right)?|background(?:Color)?|gridTemplateColumns)\s*:/
+
 const RAW_TAG_MAP: ReadonlyArray<{ tag: string; re: RegExp; componentHints: ReadonlyArray<string> }> = [
   { tag: "button", re: /<button\b/, componentHints: ["Button"] },
   { tag: "dialog", re: /<dialog\b/, componentHints: ["Dialog", "AlertDialog"] },
@@ -204,6 +210,32 @@ export function auditDesignSystemUsage(options: {
               rule: "raw-native-control",
               snippet: trimmed.slice(0, 120),
               suggestion: `Use ${matches.join(" or ")}${pkgLabel} instead of raw <${entry.tag}>.`
+            })
+          }
+        }
+
+        const hasSiblingStory =
+          existsSync(file.replace(/\.tsx$/, ".stories.tsx")) ||
+          existsSync(file.replace(/\.tsx$/, ".stories.ts"))
+        if (!ownedHere && !hasSiblingStory) {
+          const slotMatch = PRIVATE_DATA_SLOT_RE.exec(lineText)
+          if (slotMatch) {
+            issues.push({
+              file: relPath,
+              line: index + 1,
+              rule: "private-data-slot",
+              snippet: trimmed.slice(0, 120),
+              suggestion: `Consumer code should not mint private data-slot="${slotMatch[1]}" on raw HTML; export a reusable Primitive, Component, or Block${pkgLabel} instead.`
+            })
+          }
+
+          if (INLINE_LAYOUT_STYLE_RE.test(lineText)) {
+            issues.push({
+              file: relPath,
+              line: index + 1,
+              rule: "inline-layout-style",
+              snippet: trimmed.slice(0, 120),
+              suggestion: `Avoid inline layout/surface style={{ ... }} in consumer code; compose a layout primitive or reusable Block${pkgLabel} instead.`
             })
           }
         }

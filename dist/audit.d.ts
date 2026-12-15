@@ -1,6 +1,6 @@
 import type { BenchApiRules } from "./config.ts";
 import type { ComponentManifest } from "./manifest.ts";
-export type AuditRuleId = "hardcoded-hex-color" | "raw-native-control" | "optional-required-prop" | "forbidden-prop";
+export type AuditRuleId = "hardcoded-hex-color" | "raw-native-control" | "private-data-slot" | "inline-layout-style" | "optional-required-prop" | "forbidden-prop";
 export type AuditIssue = {
     file: string;
     line: number;

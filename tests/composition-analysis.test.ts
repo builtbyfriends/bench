@@ -604,4 +604,102 @@ export function ChannelView(p: ChannelViewProps) {
     })
     expect(customGraph.smells.filter((s) => s.component === "ChannelView")).toHaveLength(0)
   })
+
+  it("flags private data-slot and inline layout styles in consumer audit, and flags Examples/* that mint private markup or bypass Blocks/*", async () => {
+    const { auditDesignSystemUsage } = await import("../src/audit.ts")
+    const dir = mkdtempSync(join(tmpdir(), "bench-bypass-"))
+    tempDirs.push(dir)
+    mkdirSync(join(dir, "src/primitives"), { recursive: true })
+    mkdirSync(join(dir, "src/blocks"), { recursive: true })
+    mkdirSync(join(dir, "src/examples"), { recursive: true })
+    mkdirSync(join(dir, "app"), { recursive: true })
+
+    for (const name of ["Button", "Icon", "Text", "Badge"]) {
+      writeFileSync(
+        join(dir, `src/primitives/${name}.tsx`),
+        `export function ${name}({ label }: { label?: string }) { return <span data-slot="${name.toLowerCase()}" style={{ display: "inline-flex", gap: "var(--space-2)" }}>{label}</span>; }\n`,
+        "utf8"
+      )
+      writeFileSync(
+        join(dir, `src/primitives/${name}.stories.tsx`),
+        `import { ${name} } from "./${name}";\nexport default { title: "Primitives/${name}", component: ${name}, args: {} };\nexport const Default = {};\n`,
+        "utf8"
+      )
+    }
+
+    writeFileSync(
+      join(dir, "src/blocks/HeaderBar.tsx"),
+      `import { Button } from "../primitives/Button";\nexport function HeaderBar() { return <header data-slot="header-bar"><Button label="Save" /></header>; }\n`,
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "src/blocks/HeaderBar.stories.tsx"),
+      `import { HeaderBar } from "./HeaderBar";\nexport default { title: "Blocks/Header Bar", component: HeaderBar, args: {} };\nexport const Default = {};\n`,
+      "utf8"
+    )
+
+    // Hand-rolled Example: mints private data-slot AND composes 4 Primitives with 0 Blocks
+    writeFileSync(
+      join(dir, "src/examples/HandRolled.stories.tsx"),
+      `import { Button } from "../primitives/Button";
+import { Icon } from "../primitives/Icon";
+import { Text } from "../primitives/Text";
+import { Badge } from "../primitives/Badge";
+export function HandRolled() {
+  return <div><span data-slot="panel-title-inline">Title</span><Button /><Icon /><Text /><Badge /></div>;
+}
+export default { title: "Examples/Hand Rolled", component: HandRolled };
+export const Default = {};
+`,
+      "utf8"
+    )
+
+    // Proper Example: composes Blocks/HeaderBar with no private data-slot
+    writeFileSync(
+      join(dir, "src/examples/ProperScreen.stories.tsx"),
+      `import { HeaderBar } from "../blocks/HeaderBar";
+export function ProperScreen() { return <HeaderBar />; }
+export default { title: "Examples/Proper Screen", component: ProperScreen };
+export const Default = {};
+`,
+      "utf8"
+    )
+
+    // Consumer app file: bad (private data-slot + inline layout style) vs good (dynamic width only)
+    writeFileSync(
+      join(dir, "app/BadScreen.tsx"),
+      `export function BadScreen() {
+  return (
+    <div style={{ paddingInlineStart: "var(--space-20)" }}>
+      <span data-slot="panel-title-inline">Channel</span>
+    </div>
+  );
+}
+`,
+      "utf8"
+    )
+    writeFileSync(
+      join(dir, "app/GoodScreen.tsx"),
+      `export function GoodScreen({ pct }: { pct: number }) {
+  return <div style={{ width: \`\${pct}%\` }}>Progress</div>;
+}
+`,
+      "utf8"
+    )
+
+    const manifest = buildManifest({ rootDir: dir })
+
+    // 1. Audit: catches private-data-slot + inline-layout-style in BadScreen, ignores GoodScreen & DS primitives
+    const audit = auditDesignSystemUsage({ rootDir: dir, manifest, paths: ["src/primitives", "app"] })
+    expect(audit.issues.some((i) => i.file === "app/BadScreen.tsx" && i.rule === "private-data-slot")).toBe(true)
+    expect(audit.issues.some((i) => i.file === "app/BadScreen.tsx" && i.rule === "inline-layout-style")).toBe(true)
+    expect(audit.issues.filter((i) => i.file === "app/GoodScreen.tsx")).toHaveLength(0)
+    expect(audit.issues.filter((i) => i.file.startsWith("src/primitives/"))).toHaveLength(0)
+
+    // 2. Graph: catches example-private-markup + example-bypasses-blocks on HandRolled, 0 smells on ProperScreen
+    const graph = buildCompositionGraph(dir, manifest)
+    expect(graph.smells.some((s) => s.component === "HandRolled" && s.code === "example-private-markup")).toBe(true)
+    expect(graph.smells.some((s) => s.component === "HandRolled" && s.code === "example-bypasses-blocks")).toBe(true)
+    expect(graph.smells.filter((s) => s.component === "ProperScreen")).toHaveLength(0)
+  })
 })
